@@ -418,12 +418,12 @@
       <input type="month" id="bbkSavingsMonthPicker" onchange="syncAndApplyFilters(this.value)">
     </div>
 
-    <!-- SAVING EXPENSES BREAKDOWN TABLE -->
-    <div style="background: rgba(255, 255, 255, 0.08); padding: 15px; border-radius: 8px; border: 1px solid rgba(250, 204, 21, 0.25); overflow-x: auto; margin-bottom: 20px;">
-      <div style="background: rgba(0, 0, 0, 0.5); color: #bae6fd; text-align: center; padding: 8px; font-weight: bold; font-size: 1.1rem; border-radius: 4px 4px 0 0;" id="bbkSavingsExpenseHeaderMonthLabel">
+    <!-- UNIFIED BBK SAVINGS TABLE -->
+    <div style="background: rgba(255, 255, 255, 0.08); padding: 15px; border-radius: 8px; border: 1px solid rgba(250, 204, 21, 0.25); overflow-x: auto;">
+      <div style="background: rgba(0, 0, 0, 0.5); color: #bae6fd; text-align: center; padding: 8px; font-weight: bold; font-size: 1.1rem; border-radius: 4px 4px 0 0;" id="bbkSavingsHeaderMonthLabel">
         MONTH
       </div>
-      <table style="width: 100%; border-collapse: collapse; margin-top: 15px; white-space: nowrap;">
+      <table style="width: 100%; border-collapse: collapse; font-size: 0.95rem; margin-top: 15px; white-space: nowrap;">
         <thead>
           <tr style="background-color: rgba(0, 0, 0, 0.3); border-bottom: 2px solid rgba(255,255,255,0.1);">
             <th style="padding: 10px; text-align: left; color: #bae6fd;">DESCRIPTION</th>
@@ -433,39 +433,19 @@
         </thead>
         <tbody id="bbkSavingsExpenseTableBody"></tbody>
         <tfoot>
+          <!-- AMOUNT SPENT (Deductions) from Saving Expense transactions -->
           <tr style="font-weight: bold; color: #fca5a5; background: rgba(239, 68, 68, 0.2);">
             <td colspan="2" style="text-align: right; padding: 10px 8px; font-size: 0.95rem;">AMOUNT SPENT (Deductions)</td>
             <td style="text-align: right; padding: 10px 8px; font-size: 1.05rem;" id="bbkSavingsTotalDeductions">0.000</td>
           </tr>
-        </tfoot>
-      </table>
-    </div>
 
-    <!-- BBK SAVINGS SUMMARY -->
-    <div style="background: rgba(255, 255, 255, 0.08); padding: 15px; border-radius: 8px; border: 1px solid rgba(250, 204, 21, 0.25); overflow-x: auto;">
-      <div style="background: rgba(0, 0, 0, 0.5); color: #bae6fd; text-align: center; padding: 8px; font-weight: bold; font-size: 1.1rem; border-radius: 4px 4px 0 0;" id="bbkSavingsHeaderMonthLabel">
-        MONTH
-      </div>
-      <table style="width: 100%; border-collapse: collapse; font-size: 0.95rem; margin-top: 15px; white-space: nowrap;">
-        <tbody>
           <!-- MONTHLY SAVINGS (Input/Editable) -->
           <tr style="border-bottom: 1px solid rgba(255,255,255,0.1);">
-            <td colspan="2" style="padding: 12px 8px; font-weight: bold; color: #bae6fd;">MONTHLY SAVINGS</td>
+            <td colspan="2" style="padding: 12px 8px; font-weight: bold; color: #bae6fd; text-align: right;">MONTHLY SAVINGS</td>
             <td style="text-align: right; padding: 8px;">
               <div class="input-with-action">
                 <input type="number" step="0.001" id="bbkSavingsMonthly" placeholder="0.000" readonly style="width: 120px; text-align: right; padding: 4px; border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; font-weight: bold; background: rgba(255,255,255,0.05); color: #f8fafc;">
                 <button type="button" class="btn-edit" id="btnEditBBKSavingsMonthly" onclick="toggleBBKSavingsFieldEdit('bbkSavingsMonthly', 'btnEditBBKSavingsMonthly')">Edit</button>
-              </div>
-            </td>
-          </tr>
-
-          <!-- EXPENSES (Calculated from Saving Expense transactions or manually entered) -->
-          <tr style="font-weight: bold; color: #fca5a5; background: rgba(239, 68, 68, 0.2); border-bottom: 1px solid rgba(255,255,255,0.1);">
-            <td colspan="2" style="text-align: right; padding: 8px;">EXPENSES</td>
-            <td style="text-align: right; padding: 8px;">
-              <div class="input-with-action">
-                <input type="number" step="0.001" id="bbkSavingsExpenses" placeholder="0.000" readonly style="width: 120px; text-align: right; padding: 4px; border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; font-weight: bold; background: rgba(255,255,255,0.05); color: #f8fafc;">
-                <button type="button" class="btn-edit" id="btnEditBBKSavingsExpenses" onclick="toggleBBKSavingsFieldEdit('bbkSavingsExpenses', 'btnEditBBKSavingsExpenses')">Edit</button>
               </div>
             </td>
           </tr>
@@ -502,7 +482,7 @@
               </div>
             </td>
           </tr>
-        </tbody>
+        </tfoot>
       </table>
     </div>
   </div>

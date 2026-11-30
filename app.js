@@ -1294,21 +1294,16 @@ function renderBBKSavingsTab() {
     document.getElementById('bbkSavingsTotalDeductions').innerText = savingsDeductionsTotal.toFixed(3);
   }
 
-  const expenseLabelElem = document.getElementById('bbkSavingsExpenseHeaderMonthLabel');
-  if (expenseLabelElem) expenseLabelElem.innerText = `${monthName} ${selectedYear}`;
-
   // If mData.expenses is 0 or unset but there are Saving Expense transactions, auto-populate expenses with transaction total
   const effectiveExpenses = (mData.expenses !== undefined && mData.expenses > 0) ? mData.expenses : savingsDeductionsTotal;
 
   const mSavingsElem = document.getElementById('bbkSavingsMonthly');
-  const expensesElem = document.getElementById('bbkSavingsExpenses');
   const cAmountElem = document.getElementById('bbkSavingsCurrentAmount');
   const cDateElem = document.getElementById('bbkSavingsCurrentDate');
   const exactElem = document.getElementById('bbkSavingsExactAmount');
   const totalElem = document.getElementById('bbkSavingsMonthEndTotal');
 
   if (mSavingsElem) mSavingsElem.value = mData.monthlySavings.toFixed(3);
-  if (expensesElem) expensesElem.value = effectiveExpenses.toFixed(3);
   if (cAmountElem) cAmountElem.value = mData.currentAmount.toFixed(3);
   
   if (cDateElem) {
