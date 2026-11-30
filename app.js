@@ -302,6 +302,11 @@ function isEmergencyTx(tx) {
   return tx.is_emergency === true || legacyKeywords.some(k => desc.includes(k));
 }
 
+function isSavingExpenseTx(tx) {
+  const method = (tx.payment_method || '').toLowerCase().trim();
+  return method === 'saving expense' || method === 'savings expense';
+}
+
 function isGasTx(tx) {
   const desc = (tx.description || '').toLowerCase();
   return desc.includes('gas') || desc.includes('bapco');
@@ -407,7 +412,12 @@ function calculateSummaries() {
   if (document.getElementById('dashBBKCurrentAmount')) document.getElementById('dashBBKCurrentAmount').innerText = `BHD ${Number(exactBBKAmount).toFixed(3)}`;
   
   const currentSavingsData = bbkSavingsData[selectedMonthStr] || {};
-  const savingsCalcTotal = (currentSavingsData.monthlySavings || 0) + (currentSavingsData.currentAmount || 0) - (currentSavingsData.expenses || 0);
+  const currentSavingsTxList = monthFilteredTransactions.filter(tx => isSavingExpenseTx(tx));
+  const currentSavingsTxExpenses = currentSavingsTxList.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+  const effectiveSavingsExpenses = (currentSavingsData.expenses !== undefined && currentSavingsData.expenses > 0)
+    ? currentSavingsData.expenses
+    : currentSavingsTxExpenses;
+  const savingsCalcTotal = (currentSavingsData.monthlySavings || 0) + (currentSavingsData.currentAmount || 0) - effectiveSavingsExpenses;
   const exactSavingsAmount = (currentSavingsData.exactAmountOverride !== undefined && currentSavingsData.exactAmountOverride !== null) ? currentSavingsData.exactAmountOverride : savingsCalcTotal;
   if (document.getElementById('dashBBKSavingsAmount')) document.getElementById('dashBBKSavingsAmount').innerText = `BHD ${Number(exactSavingsAmount).toFixed(3)}`;
 
@@ -1233,12 +1243,16 @@ function renderBBKSavingsTab() {
       const prevKey = chronologicalMonths[i - 1];
       const prevData = bbkSavingsData[prevKey];
       
-      const prevCalculated = (prevData.monthlySavings + prevData.currentAmount) - prevData.expenses;
+      const prevTxList = allTransactions.filter(tx => tx.date && tx.date.substring(0, 7) === prevKey && isSavingExpenseTx(tx));
+      const prevTxExpenses = prevTxList.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+      const prevEffectiveExpenses = (prevData.expenses !== undefined && prevData.expenses > 0) ? prevData.expenses : prevTxExpenses;
+
+      const prevCalculated = (prevData.monthlySavings + prevData.currentAmount) - prevEffectiveExpenses;
       const prevFinal = (prevData.exactAmountOverride !== undefined && prevData.exactAmountOverride !== null)
         ? prevData.exactAmountOverride
         : prevCalculated;
         
-      const hasPrevActivity = prevData.monthlySavings > 0 || prevData.expenses > 0 || (prevData.exactAmountOverride !== undefined && prevData.exactAmountOverride !== null);
+      const hasPrevActivity = prevData.monthlySavings > 0 || prevEffectiveExpenses > 0 || (prevData.exactAmountOverride !== undefined && prevData.exactAmountOverride !== null);
       if (hasPrevActivity || prevFinal !== 0) {
         bbkSavingsData[mKey].currentAmount = prevFinal;
       }
@@ -1246,6 +1260,45 @@ function renderBBKSavingsTab() {
   }
 
   const mData = bbkSavingsData[selectedMonthStr];
+
+  // Render Saving Expense breakdown table
+  const savingsExpenseTbody = document.getElementById('bbkSavingsExpenseTableBody');
+  const savingsExpenseTxList = allTransactions.filter(tx => tx.date && tx.date.substring(0, 7) === selectedMonthStr && isSavingExpenseTx(tx));
+  let savingsDeductionsTotal = 0;
+
+  if (savingsExpenseTbody) {
+    let html = '';
+    savingsExpenseTxList.forEach(tx => {
+      const amt = Number(tx.amount) || 0;
+      savingsDeductionsTotal += amt;
+      const d = tx.date ? new Date(tx.date) : null;
+      const dateStr = d ? `${d.getDate()}-${d.toLocaleString('default', { month: 'short' })}` : '';
+
+      html += `
+        <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+          <td style="padding: 8px 10px; color: #f8fafc;">${tx.description}</td>
+          <td style="text-align:center; padding: 8px 10px; color: #cbd5e1;">${dateStr}</td>
+          <td style="text-align:right; font-weight:bold; color: #fca5a5; padding: 8px 10px;">BHD ${amt.toFixed(3)}</td>
+        </tr>
+      `;
+    });
+
+    if (savingsExpenseTxList.length === 0) {
+      html = `<tr><td colspan="3" style="text-align:center; color:#94a3b8; padding:15px;">No saving expense deductions recorded for ${monthName} ${selectedYear}.</td></tr>`;
+    }
+
+    savingsExpenseTbody.innerHTML = html;
+  }
+
+  if (document.getElementById('bbkSavingsTotalDeductions')) {
+    document.getElementById('bbkSavingsTotalDeductions').innerText = savingsDeductionsTotal.toFixed(3);
+  }
+
+  const expenseLabelElem = document.getElementById('bbkSavingsExpenseHeaderMonthLabel');
+  if (expenseLabelElem) expenseLabelElem.innerText = `${monthName} ${selectedYear}`;
+
+  // If mData.expenses is 0 or unset but there are Saving Expense transactions, auto-populate expenses with transaction total
+  const effectiveExpenses = (mData.expenses !== undefined && mData.expenses > 0) ? mData.expenses : savingsDeductionsTotal;
 
   const mSavingsElem = document.getElementById('bbkSavingsMonthly');
   const expensesElem = document.getElementById('bbkSavingsExpenses');
@@ -1255,7 +1308,7 @@ function renderBBKSavingsTab() {
   const totalElem = document.getElementById('bbkSavingsMonthEndTotal');
 
   if (mSavingsElem) mSavingsElem.value = mData.monthlySavings.toFixed(3);
-  if (expensesElem) expensesElem.value = mData.expenses.toFixed(3);
+  if (expensesElem) expensesElem.value = effectiveExpenses.toFixed(3);
   if (cAmountElem) cAmountElem.value = mData.currentAmount.toFixed(3);
   
   if (cDateElem) {
@@ -1273,7 +1326,7 @@ function renderBBKSavingsTab() {
   }
 
   // MONTH END TOTAL = strictly the calculated amount
-  const calculatedTotal = (mData.monthlySavings + mData.currentAmount) - mData.expenses;
+  const calculatedTotal = (mData.monthlySavings + mData.currentAmount) - effectiveExpenses;
   
   if (totalElem) {
     totalElem.innerText = calculatedTotal.toFixed(3);
