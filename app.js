@@ -89,6 +89,7 @@ async function checkAuthSession() {
     await fetchWarranties();
     await fetchFuelLogs();
     await fetchCarServices();
+    await fetchInventoryItems();
     await fetchHistory();
 
     syncAndApplyFilters(currentYearMonth);
@@ -211,6 +212,9 @@ function switchTab(tabId, btnElement) {
     if (typeof renderFuelLogs === 'function') renderFuelLogs();
     if (typeof renderCarServices === 'function') renderCarServices();
     if (typeof updateCarMetrics === 'function') updateCarMetrics();
+  }
+  if (tabId === 'inventoryTab') {
+    if (typeof renderInventory === 'function') renderInventory();
   }
 }
 
@@ -3183,5 +3187,367 @@ function toggleServicePaymentMethod() {
   if (chk) {
     if (sel) sel.style.display = chk.checked ? 'inline-block' : 'none';
     if (emerg) emerg.style.display = chk.checked ? 'flex' : 'none';
+  }
+}
+
+// ==========================================
+// HOUSEHOLD INVENTORY & STOCK TRACKER
+// ==========================================
+let inventoryItems = [];
+let editInventoryId = null;
+let invStatusFilter = 'ALL';
+let inventoryFetchError = null;
+
+async function fetchInventoryItems() {
+  try {
+    const { data, error } = await supabaseClient
+      .from('inventory_items')
+      .select('*')
+      .order('item_name', { ascending: true });
+
+    if (error) {
+      console.warn('Inventory fetch error:', error.message);
+      inventoryFetchError = error.message;
+      inventoryItems = [];
+    } else {
+      inventoryFetchError = null;
+      inventoryItems = data || [];
+    }
+    renderInventory();
+  } catch (err) {
+    console.warn('Inventory fetch exception:', err.message);
+    inventoryFetchError = err.message;
+  }
+}
+
+function setInventoryFilter(status) {
+  invStatusFilter = status;
+  const allBtn = document.getElementById('invFilterAllBtn');
+  const needBtn = document.getElementById('invFilterNeedBuyBtn');
+
+  if (allBtn) {
+    if (status === 'ALL') {
+      allBtn.style.background = '#38bdf8';
+      allBtn.style.color = '#000';
+    } else {
+      allBtn.style.background = 'rgba(56, 189, 248, 0.15)';
+      allBtn.style.color = '#38bdf8';
+    }
+  }
+  if (needBtn) {
+    if (status === 'NEED_BUY' || status === 'OUT') {
+      needBtn.style.background = '#ef4444';
+      needBtn.style.color = '#fff';
+    } else {
+      needBtn.style.background = 'rgba(239, 68, 68, 0.15)';
+      needBtn.style.color = '#fca5a5';
+    }
+  }
+  renderInventory();
+}
+
+function renderInventory() {
+  const container = document.getElementById('inventoryListContainer');
+  if (!container) return;
+
+  // Update summary counters
+  let totalCount = inventoryItems.length;
+  let outCount = 0;
+  let lowCount = 0;
+  let inStockCount = 0;
+
+  inventoryItems.forEach(item => {
+    const qty = Number(item.quantity) || 0;
+    const minStock = item.min_stock !== null && item.min_stock !== undefined ? Number(item.min_stock) : 1;
+    if (qty <= 0) {
+      outCount++;
+    } else if (qty <= minStock) {
+      lowCount++;
+    } else {
+      inStockCount++;
+    }
+  });
+
+  const needBuyCount = outCount + lowCount;
+  if (document.getElementById('invStatTotal')) document.getElementById('invStatTotal').innerText = totalCount;
+  if (document.getElementById('invStatNeedBuy')) document.getElementById('invStatNeedBuy').innerText = needBuyCount;
+  if (document.getElementById('invStatOut')) document.getElementById('invStatOut').innerText = outCount;
+  if (document.getElementById('invStatInStock')) document.getElementById('invStatInStock').innerText = inStockCount;
+
+  if (inventoryFetchError) {
+    container.innerHTML = `
+      <div style="grid-column: 1 / -1; background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; border-radius: 8px; padding: 16px; text-align: center; color: #fca5a5;">
+        <strong>Inventory table not set up in Supabase yet.</strong><br>
+        <span style="font-size: 0.85rem; color: #cbd5e1;">Please run the <code>inventory_items</code> SQL query in your Supabase SQL Editor, then refresh this page.</span>
+      </div>
+    `;
+    return;
+  }
+
+  const catFilter = document.getElementById('invCategoryFilter') ? document.getElementById('invCategoryFilter').value : 'ALL';
+  const searchQuery = document.getElementById('invSearchInput') ? document.getElementById('invSearchInput').value.trim().toLowerCase() : '';
+
+  let filtered = inventoryItems.filter(item => {
+    const qty = Number(item.quantity) || 0;
+    const minStock = item.min_stock !== null && item.min_stock !== undefined ? Number(item.min_stock) : 1;
+
+    if (invStatusFilter === 'NEED_BUY' && qty > minStock) return false;
+    if (invStatusFilter === 'OUT' && qty > 0) return false;
+    if (invStatusFilter === 'IN_STOCK' && qty <= minStock) return false;
+
+    if (catFilter !== 'ALL' && (item.category || 'Household') !== catFilter) return false;
+
+    if (searchQuery) {
+      const nameMatch = (item.item_name || '').toLowerCase().includes(searchQuery);
+      const catMatch = (item.category || '').toLowerCase().includes(searchQuery);
+      const noteMatch = (item.notes || '').toLowerCase().includes(searchQuery);
+      if (!nameMatch && !catMatch && !noteMatch) return false;
+    }
+
+    return true;
+  });
+
+  // Sort: Out of stock first -> Low stock second -> In stock third, then alphabetical
+  filtered.sort((a, b) => {
+    const getPriority = (it) => {
+      const q = Number(it.quantity) || 0;
+      const m = it.min_stock !== null && it.min_stock !== undefined ? Number(it.min_stock) : 1;
+      if (q <= 0) return 0;
+      if (q <= m) return 1;
+      return 2;
+    };
+    const pDiff = getPriority(a) - getPriority(b);
+    if (pDiff !== 0) return pDiff;
+    return (a.item_name || '').localeCompare(b.item_name || '');
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = `
+      <p style="color:#94a3b8; text-align:center; grid-column: 1 / -1; padding: 20px;">
+        ${inventoryItems.length === 0 ? 'No inventory items yet. Add your first house item above (e.g. Tissue Box, Dish Soap)!' : 'No matching items found for this filter.'}
+      </p>
+    `;
+    return;
+  }
+
+  container.innerHTML = filtered.map(item => {
+    const qty = Number(item.quantity) || 0;
+    const minStock = item.min_stock !== null && item.min_stock !== undefined ? Number(item.min_stock) : 1;
+    const unit = item.unit || 'pcs';
+    const cat = item.category || 'Household';
+
+    let borderColor = 'rgba(74, 222, 128, 0.3)';
+    let qtyColor = '#4ade80';
+    let badgeHtml = `<span style="background: rgba(74, 222, 128, 0.18); color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.5); padding: 2px 8px; border-radius: 12px; font-size: 0.72rem; font-weight: bold;">&#x2705; IN STOCK</span>`;
+
+    if (qty <= 0) {
+      borderColor = 'rgba(239, 68, 68, 0.75)';
+      qtyColor = '#ef4444';
+      badgeHtml = `<span style="background: rgba(239, 68, 68, 0.25); color: #f87171; border: 1px solid #ef4444; padding: 2px 8px; border-radius: 12px; font-size: 0.72rem; font-weight: bold;">&#x274C; OUT OF STOCK</span>`;
+    } else if (qty <= minStock) {
+      borderColor = 'rgba(250, 204, 21, 0.65)';
+      qtyColor = '#facc15';
+      badgeHtml = `<span style="background: rgba(250, 204, 21, 0.2); color: #facc15; border: 1px solid #facc15; padding: 2px 8px; border-radius: 12px; font-size: 0.72rem; font-weight: bold;">&#x26A0;&#xFE0F; LOW STOCK</span>`;
+    }
+
+    let updatedStr = '';
+    if (item.updated_at) {
+      const d = new Date(item.updated_at);
+      if (!isNaN(d)) {
+        updatedStr = `Updated: ${d.getDate()}-${d.toLocaleString('default', { month: 'short' })}`;
+      }
+    }
+
+    const safeId = String(item.id).replace(/'/g, "\\'");
+
+    return `
+      <div style="background: rgba(0, 0, 0, 0.45); border: 1px solid ${borderColor}; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
+          <div>
+            <div style="font-size: 1.05rem; font-weight: bold; color: #f8fafc;">${item.item_name}</div>
+            <div style="display: flex; align-items: center; gap: 6px; margin-top: 4px; flex-wrap: wrap;">
+              <span style="background: rgba(56, 189, 248, 0.15); color: #bae6fd; padding: 2px 7px; border-radius: 10px; font-size: 0.7rem;">${cat}</span>
+              ${badgeHtml}
+            </div>
+            ${item.notes ? `<div style="font-size: 0.78rem; color: #cbd5e1; margin-top: 6px; font-style: italic;">${item.notes}</div>` : ''}
+          </div>
+          <div style="display: flex; gap: 6px;">
+            <button type="button" onclick="editInventory('${safeId}')" style="background:none; border:none; color:#38bdf8; cursor:pointer; font-weight:bold; font-size:0.9rem; padding: 2px 4px;" title="Edit">&#x270F;</button>
+            <button type="button" onclick="deleteInventory('${safeId}')" style="background:none; border:none; color:#ef4444; cursor:pointer; font-weight:bold; font-size:1.1rem; padding: 2px 4px;" title="Delete">&times;</button>
+          </div>
+        </div>
+
+        <!-- Quick Stock Controls -->
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; background: rgba(255,255,255,0.04); padding: 8px 10px; border-radius: 8px;">
+          <button type="button" onclick="adjustInventoryStock('${safeId}', -1)" ${qty <= 0 ? 'disabled' : ''} style="width: 44px; height: 38px; border-radius: 8px; border: 1px solid #ef4444; background: ${qty <= 0 ? 'rgba(239,68,68,0.08)' : 'rgba(239, 68, 68, 0.25)'}; color: ${qty <= 0 ? '#64748b' : '#fca5a5'}; font-size: 1.05rem; font-weight: bold; cursor: ${qty <= 0 ? 'not-allowed' : 'pointer'}; margin: 0; padding: 0;">-1</button>
+
+          <div style="text-align: center; flex: 1;">
+            <div style="font-size: 1.45rem; font-weight: bold; color: ${qtyColor}; line-height: 1.1;">${qty}</div>
+            <div style="font-size: 0.75rem; color: #94a3b8;">${unit}</div>
+          </div>
+
+          <button type="button" onclick="adjustInventoryStock('${safeId}', 1)" style="width: 44px; height: 38px; border-radius: 8px; border: 1px solid #4ade80; background: rgba(74, 222, 128, 0.2); color: #86efac; font-size: 1.05rem; font-weight: bold; cursor: pointer; margin: 0; padding: 0;">+1</button>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.75rem; color: #94a3b8;">
+          <span>${updatedStr} ${minStock >= 0 ? `&bull; Alert &le; ${minStock}` : ''}</span>
+          <button type="button" onclick="restockInventoryItem('${safeId}')" style="background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.5); color: #38bdf8; border-radius: 6px; padding: 4px 10px; font-size: 0.76rem; font-weight: bold; cursor: pointer; width: auto; margin: 0;">+ Restock</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function adjustInventoryStock(id, delta) {
+  const item = inventoryItems.find(x => String(x.id) === String(id));
+  if (!item) return;
+
+  const currentQty = Number(item.quantity) || 0;
+  const newQty = Math.max(0, currentQty + delta);
+  if (newQty === currentQty) return;
+
+  const nowIso = new Date().toISOString();
+  // Optimistic instant UI update
+  item.quantity = newQty;
+  item.updated_at = nowIso;
+  renderInventory();
+
+  const { error } = await supabaseClient
+    .from('inventory_items')
+    .update({ quantity: newQty, updated_at: nowIso })
+    .eq('id', id);
+
+  if (error) {
+    alert('Failed to update stock: ' + error.message);
+    await fetchInventoryItems();
+  }
+}
+
+async function restockInventoryItem(id) {
+  const item = inventoryItems.find(x => String(x.id) === String(id));
+  if (!item) return;
+
+  const unit = item.unit || 'pcs';
+  const input = prompt(`How many ${unit} of "${item.item_name}" did you buy?`, '1');
+  if (input === null) return;
+
+  const addQty = parseInt(input, 10);
+  if (isNaN(addQty) || addQty <= 0) {
+    alert('Please enter a valid number greater than 0.');
+    return;
+  }
+
+  await adjustInventoryStock(id, addQty);
+}
+
+const inventoryForm = document.getElementById('inventoryForm');
+if (inventoryForm) {
+  inventoryForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const nameVal = document.getElementById('invName').value.trim();
+    const catVal = document.getElementById('invCategory').value;
+    const qtyVal = parseInt(document.getElementById('invQty').value, 10);
+    const unitVal = document.getElementById('invUnit').value.trim() || 'pcs';
+    const minStockVal = parseInt(document.getElementById('invMinStock').value, 10);
+    const notesVal = document.getElementById('invNotes').value.trim();
+    const submitBtn = document.getElementById('invSubmitBtn');
+
+    if (!nameVal || isNaN(qtyVal) || qtyVal < 0) return;
+
+    submitBtn.disabled = true;
+    submitBtn.innerText = 'Saving...';
+
+    const nowIso = new Date().toISOString();
+
+    try {
+      if (editInventoryId) {
+        const { error } = await supabaseClient
+          .from('inventory_items')
+          .update({
+            item_name: nameVal,
+            category: catVal,
+            quantity: qtyVal,
+            unit: unitVal,
+            min_stock: isNaN(minStockVal) ? 1 : minStockVal,
+            notes: notesVal,
+            updated_at: nowIso
+          })
+          .eq('id', editInventoryId);
+
+        if (!error) {
+          await fetchInventoryItems();
+          cancelEditInventory();
+        } else {
+          alert('Error updating item: ' + error.message);
+        }
+      } else {
+        const newId = Math.floor(Math.random() * 2100000000).toString();
+        const { error } = await supabaseClient
+          .from('inventory_items')
+          .insert([{
+            id: newId,
+            item_name: nameVal,
+            category: catVal,
+            quantity: qtyVal,
+            unit: unitVal,
+            min_stock: isNaN(minStockVal) ? 1 : minStockVal,
+            notes: notesVal,
+            updated_at: nowIso
+          }]);
+
+        if (!error) {
+          await fetchInventoryItems();
+          inventoryForm.reset();
+          if (document.getElementById('invUnit')) document.getElementById('invUnit').value = 'pcs';
+          if (document.getElementById('invMinStock')) document.getElementById('invMinStock').value = '1';
+        } else {
+          alert('Error adding item: ' + error.message);
+        }
+      }
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.innerText = editInventoryId ? 'Update Item' : '+ Add Item';
+    }
+  });
+}
+
+function editInventory(id) {
+  const item = inventoryItems.find(x => String(x.id) === String(id));
+  if (!item) return;
+
+  editInventoryId = id;
+  document.getElementById('invName').value = item.item_name || '';
+  document.getElementById('invCategory').value = item.category || 'Household';
+  document.getElementById('invQty').value = item.quantity !== undefined ? item.quantity : 0;
+  document.getElementById('invUnit').value = item.unit || 'pcs';
+  document.getElementById('invMinStock').value = item.min_stock !== undefined && item.min_stock !== null ? item.min_stock : 1;
+  document.getElementById('invNotes').value = item.notes || '';
+
+  document.getElementById('invSubmitBtn').innerText = 'Update Item';
+  document.getElementById('invCancelBtn').style.display = 'inline-block';
+  document.getElementById('invName').focus();
+}
+
+function cancelEditInventory() {
+  editInventoryId = null;
+  if (inventoryForm) inventoryForm.reset();
+  if (document.getElementById('invUnit')) document.getElementById('invUnit').value = 'pcs';
+  if (document.getElementById('invMinStock')) document.getElementById('invMinStock').value = '1';
+  document.getElementById('invSubmitBtn').innerText = '+ Add Item';
+  document.getElementById('invCancelBtn').style.display = 'none';
+}
+
+async function deleteInventory(id) {
+  const item = inventoryItems.find(x => String(x.id) === String(id));
+  const name = item ? item.item_name : 'this item';
+  if (!confirm(`Are you sure you want to delete "${name}" from inventory?`)) return;
+
+  const { error } = await supabaseClient.from('inventory_items').delete().eq('id', id);
+  if (!error) {
+    await fetchInventoryItems();
+  } else {
+    alert(error.message);
   }
 }

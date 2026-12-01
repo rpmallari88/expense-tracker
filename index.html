@@ -55,6 +55,7 @@
     <button class="tab-btn" onclick="switchTab('bbkSavingsTab', this)">&#x1F4B0; BBK Savings</button>
     <button class="tab-btn" onclick="switchTab('batelcoTab', this)">&#x1F4F1; Batelco</button>
     <button class="tab-btn" onclick="switchTab('carTab', this)">&#x1F697; My Car</button>
+    <button class="tab-btn" onclick="switchTab('inventoryTab', this)">&#x1F4E6; Inventory</button>
     <button class="tab-btn" onclick="switchTab('maintenanceTab', this)">&#x1F527; Maintenance</button>
     <button class="tab-btn" onclick="switchTab('historyTab', this)">&#x1F552; History</button>
     <button class="tab-btn" onclick="switchTab('reportsTab', this)">&#x1F4CA; Reports</button>
@@ -933,6 +934,88 @@
           </div>
         </div>
 
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 11: HOUSEHOLD INVENTORY -->
+  <div id="inventoryTab" class="tab-content">
+    <div style="background: rgba(255, 255, 255, 0.08); padding: 15px; border-radius: 8px; border: 1px solid rgba(74, 222, 128, 0.35); margin-bottom: 20px;">
+      <h3 style="margin: 0 0 4px 0; color: #4ade80; text-align: center;">&#x1F4E6; House Stock &amp; Inventory</h3>
+      <p style="color: #cbd5e1; font-size: 0.88rem; text-align: center; margin: 0 0 15px 0;">Check what you still have at home before grocery shopping. Tap <strong>- 1</strong> whenever you use a stock.</p>
+
+      <!-- Quick Summary Cards -->
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-bottom: 16px;">
+        <div onclick="setInventoryFilter('ALL')" style="background: rgba(0,0,0,0.4); padding: 10px; border-radius: 8px; text-align: center; cursor: pointer; border: 1px solid rgba(56, 189, 248, 0.3);">
+          <div style="font-size: 0.72rem; color: #94a3b8; font-weight: bold;">TOTAL ITEMS</div>
+          <div id="invStatTotal" style="font-size: 1.25rem; font-weight: bold; color: #38bdf8;">0</div>
+        </div>
+        <div onclick="setInventoryFilter('NEED_BUY')" style="background: rgba(239, 68, 68, 0.15); padding: 10px; border-radius: 8px; text-align: center; cursor: pointer; border: 1px solid rgba(239, 68, 68, 0.45);">
+          <div style="font-size: 0.72rem; color: #fca5a5; font-weight: bold;">&#x1F6D2; NEED TO BUY</div>
+          <div id="invStatNeedBuy" style="font-size: 1.25rem; font-weight: bold; color: #f87171;">0</div>
+        </div>
+        <div onclick="setInventoryFilter('OUT')" style="background: rgba(0,0,0,0.4); padding: 10px; border-radius: 8px; text-align: center; cursor: pointer; border: 1px solid rgba(248, 113, 113, 0.3);">
+          <div style="font-size: 0.72rem; color: #94a3b8; font-weight: bold;">OUT OF STOCK</div>
+          <div id="invStatOut" style="font-size: 1.25rem; font-weight: bold; color: #ef4444;">0</div>
+        </div>
+        <div onclick="setInventoryFilter('IN_STOCK')" style="background: rgba(0,0,0,0.4); padding: 10px; border-radius: 8px; text-align: center; cursor: pointer; border: 1px solid rgba(74, 222, 128, 0.3);">
+          <div style="font-size: 0.72rem; color: #94a3b8; font-weight: bold;">IN STOCK</div>
+          <div id="invStatInStock" style="font-size: 1.25rem; font-weight: bold; color: #4ade80;">0</div>
+        </div>
+      </div>
+
+      <!-- Add / Edit Inventory Form -->
+      <form id="inventoryForm" style="display:flex; flex-direction:column; gap:10px; margin-bottom:16px; background: rgba(0,0,0,0.4); padding: 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1);">
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <input type="text" id="invName" placeholder="Item Name (e.g. Tissue Box, Dish Soap, Rice)" required style="flex:2; min-width: 170px;">
+          <select id="invCategory" style="flex:1; min-width: 130px; background: #0f172a; color: #f8fafc; border: 1px solid rgba(255,255,255,0.2); padding: 8px; border-radius: 6px;">
+            <option value="Household">Household</option>
+            <option value="Kitchen / Pantry">Kitchen / Pantry</option>
+            <option value="Bathroom">Bathroom</option>
+            <option value="Cleaning">Cleaning</option>
+            <option value="Personal Care">Personal Care</option>
+            <option value="Baby / Family">Baby / Family</option>
+            <option value="Other">Other</option>
+          </select>
+          <input type="number" id="invQty" min="0" step="1" placeholder="Stock Qty (e.g. 5)" required style="flex:1; min-width: 110px;">
+          <input type="text" id="invUnit" placeholder="Unit (boxes, packs, pcs)" value="pcs" style="flex:1; min-width: 110px;">
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+          <div style="display:flex; align-items:center; gap:6px; flex:1; min-width: 170px;">
+            <label for="invMinStock" style="font-size:0.82rem; color:#facc15; white-space:nowrap;">&#x26A0;&#xFE0F; Low Stock Alert &le;</label>
+            <input type="number" id="invMinStock" min="0" step="1" value="1" style="width: 70px; text-align:center;">
+          </div>
+          <input type="text" id="invNotes" placeholder="Notes (e.g. Lulu 5-pack, Kitchen cabinet - optional)" style="flex:2; min-width: 180px;">
+          <button type="submit" class="submit-btn" id="invSubmitBtn" style="margin:0; width:auto; padding: 8px 18px; background: #16a34a;">+ Add Item</button>
+          <button type="button" class="cancel-btn" id="invCancelBtn" onclick="cancelEditInventory()" style="display: none; width: auto; margin:0; padding: 8px 14px;">Cancel</button>
+        </div>
+      </form>
+
+      <!-- Filter & Search Controls -->
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:15px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button type="button" id="invFilterAllBtn" onclick="setInventoryFilter('ALL')" style="padding: 6px 14px; border-radius: 20px; border: 1px solid #38bdf8; background: #38bdf8; color: #000; font-weight: bold; font-size: 0.82rem; cursor: pointer;">All</button>
+          <button type="button" id="invFilterNeedBuyBtn" onclick="setInventoryFilter('NEED_BUY')" style="padding: 6px 14px; border-radius: 20px; border: 1px solid #ef4444; background: rgba(239, 68, 68, 0.15); color: #fca5a5; font-weight: bold; font-size: 0.82rem; cursor: pointer;">&#x1F6D2; Need to Buy</button>
+          <select id="invCategoryFilter" onchange="renderInventory()" style="padding: 6px 10px; border-radius: 8px; background: #0f172a; color: #f8fafc; border: 1px solid rgba(255,255,255,0.2); font-size: 0.82rem;">
+            <option value="ALL">All Categories</option>
+            <option value="Household">Household</option>
+            <option value="Kitchen / Pantry">Kitchen / Pantry</option>
+            <option value="Bathroom">Bathroom</option>
+            <option value="Cleaning">Cleaning</option>
+            <option value="Personal Care">Personal Care</option>
+            <option value="Baby / Family">Baby / Family</option>
+            <option value="Other">Other</option>
+          </select>
+        </div>
+
+        <div style="position: relative; flex: 1; min-width: 190px; max-width: 300px;">
+          <input type="text" id="invSearchInput" placeholder="&#x1F50D; Search stock (e.g. tissue)..." oninput="renderInventory()" style="width: 100%; box-sizing: border-box; padding: 6px 12px; border-radius: 8px; border: 1px solid rgba(74, 222, 128, 0.4); background: rgba(0, 0, 0, 0.45); color: #f8fafc; font-size: 0.85rem;">
+        </div>
+      </div>
+
+      <!-- Inventory Cards Container -->
+      <div id="inventoryListContainer" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px;">
+        <!-- Inventory items render here -->
       </div>
     </div>
   </div>
