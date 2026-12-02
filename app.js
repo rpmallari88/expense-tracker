@@ -2323,6 +2323,19 @@ async function fetchFuelLogs() {
   const { data, error } = await supabaseClient.from('fuel_logs').select('*').order('odometer', { ascending: false });
   if (data) {
     fuelLogs = data;
+    // Sync latest price per litre as default if no custom default is saved yet
+    if (fuelLogs.length > 0 && !localStorage.getItem('defaultFuelUnitPrice')) {
+      const latest = fuelLogs[0];
+      const latestPrice = latest.price_per_litre
+        ? Number(latest.price_per_litre)
+        : (latest.fuel_litres > 0 ? Number(latest.total_cost) / Number(latest.fuel_litres) : 0);
+      if (latestPrice > 0) {
+        localStorage.setItem('defaultFuelUnitPrice', latestPrice.toFixed(3));
+      }
+    }
+    if (typeof applyDefaultFuelPrice === 'function' && !editFuelId) {
+      applyDefaultFuelPrice();
+    }
     updateCarMetrics();
     renderFuelLogs();
   }
@@ -2703,6 +2716,30 @@ const fuelUnitPriceInput = document.getElementById('fuelUnitPrice');
 const fuelCostInput = document.getElementById('fuelCost');
 const fuelLitresInput = document.getElementById('fuelLitres');
 
+function getDefaultFuelPrice() {
+  const saved = localStorage.getItem('defaultFuelUnitPrice');
+  if (saved && !isNaN(parseFloat(saved)) && parseFloat(saved) > 0) {
+    return parseFloat(saved).toFixed(3);
+  }
+  if (fuelLogs && fuelLogs.length > 0) {
+    const latest = fuelLogs[0];
+    const latestPrice = latest.price_per_litre
+      ? Number(latest.price_per_litre)
+      : (latest.fuel_litres > 0 ? Number(latest.total_cost) / Number(latest.fuel_litres) : 0);
+    if (latestPrice > 0) return latestPrice.toFixed(3);
+  }
+  return '0.200';
+}
+
+function applyDefaultFuelPrice() {
+  if (fuelUnitPriceInput && !editFuelId) {
+    fuelUnitPriceInput.value = getDefaultFuelPrice();
+  }
+}
+
+// Pre-fill default Price / Litre on load
+applyDefaultFuelPrice();
+
 function autoCalcLitres() {
   const p = parseFloat(fuelUnitPriceInput.value);
   const c = parseFloat(fuelCostInput.value);
@@ -2850,8 +2887,14 @@ if (fuelForm) {
             }
           }
 
+          // Remember this price per litre as the new default for future fill-ups
+          if (unitPriceVal > 0) {
+            localStorage.setItem('defaultFuelUnitPrice', unitPriceVal.toFixed(3));
+          }
+
           await fetchFuelLogs();
           fuelForm.reset();
+          applyDefaultFuelPrice();
           if (fuelLitresInput) fuelLitresInput.value = '';
           const d = new Date();
           d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
@@ -2919,6 +2962,10 @@ function cancelEditFuel() {
   oldFuelBeforeEdit = null;
   if (fuelForm) fuelForm.reset();
   if (fuelLitresInput) fuelLitresInput.value = '';
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  if (document.getElementById('fuelDate')) document.getElementById('fuelDate').value = d.toISOString().split('T')[0];
+  applyDefaultFuelPrice();
   document.getElementById('fuelSubmitBtn').innerText = 'Add Fill-up';
   document.getElementById('fuelCancelBtn').style.display = 'none';
 }
