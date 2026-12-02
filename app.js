@@ -1575,6 +1575,31 @@ function renderMaintenanceTab() {
     } else {
       statusHtml = `<div style="color: #38bdf8; font-weight: bold; margin-top: 5px;">Active for ${diffDays} days</div>`;
     }
+
+    // Linked Inventory Stock badge
+    let invBadgeHtml = '';
+    const linkedInvId = getLinkedInventoryId(item);
+    if (linkedInvId && typeof inventoryItems !== 'undefined' && Array.isArray(inventoryItems)) {
+      const invItem = inventoryItems.find(x => String(x.id) === String(linkedInvId));
+      if (invItem) {
+        const qty = Number(invItem.quantity) || 0;
+        const minStock = invItem.min_stock !== null && invItem.min_stock !== undefined ? Number(invItem.min_stock) : 1;
+        const unit = invItem.unit || 'pcs';
+        let badgeColor = '#4ade80';
+        let badgeBg = 'rgba(74, 222, 128, 0.14)';
+        let badgeBorder = 'rgba(74, 222, 128, 0.35)';
+        if (qty <= 0) {
+          badgeColor = '#f87171';
+          badgeBg = 'rgba(239, 68, 68, 0.18)';
+          badgeBorder = 'rgba(239, 68, 68, 0.5)';
+        } else if (qty <= minStock) {
+          badgeColor = '#facc15';
+          badgeBg = 'rgba(250, 204, 21, 0.15)';
+          badgeBorder = 'rgba(250, 204, 21, 0.45)';
+        }
+        invBadgeHtml = `<div style="margin-top: 8px; display: inline-flex; align-items: center; gap: 5px; background: ${badgeBg}; border: 1px solid ${badgeBorder}; color: ${badgeColor}; padding: 3px 9px; border-radius: 12px; font-size: 0.76rem; font-weight: 600;">&#x1F4E6; ${invItem.item_name}: ${qty} ${unit} left</div>`;
+      }
+    }
     
     return `
       <div style="background: rgba(0, 0, 0, 0.45); padding: 15px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.12); position: relative; display: flex; flex-direction: column; justify-content: space-between;">
@@ -1588,6 +1613,7 @@ function renderMaintenanceTab() {
           </div>
           <div style="font-size: 0.85rem; color: #94a3b8; margin-top: 4px;">Last Replaced: <span style="color:#f8fafc; font-weight:500;">${item.last_replaced}</span></div>
           ${statusHtml}
+          ${invBadgeHtml}
           ${historySnippet}
         </div>
         
@@ -1599,6 +1625,8 @@ function renderMaintenanceTab() {
     `;
   }).join('');
 
+  populateMaintInventoryDropdown();
+
   const tabBtn = document.querySelector('button[onclick*="maintenanceTab"]');
   if (tabBtn) {
      if (urgentCount > 0) {
@@ -1606,6 +1634,50 @@ function renderMaintenanceTab() {
      } else {
         tabBtn.innerHTML = `&#x1F527; Maintenance`;
      }
+  }
+}
+
+function getLocalReplenishInvLinks() {
+  try {
+    return JSON.parse(localStorage.getItem('replenishInventoryLinks') || '{}');
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveLocalReplenishInvLink(trackerId, invId) {
+  const map = getLocalReplenishInvLinks();
+  if (invId) {
+    map[String(trackerId)] = String(invId);
+  } else {
+    delete map[String(trackerId)];
+  }
+  localStorage.setItem('replenishInventoryLinks', JSON.stringify(map));
+}
+
+function getLinkedInventoryId(item) {
+  if (!item) return '';
+  if (item.inventory_item_id) return String(item.inventory_item_id);
+  const localMap = getLocalReplenishInvLinks();
+  return localMap[String(item.id)] || '';
+}
+
+function populateMaintInventoryDropdown(forceSelectedValue = null) {
+  const sel = document.getElementById('maintInventoryLink');
+  if (!sel) return;
+  const currentVal = forceSelectedValue !== null ? String(forceSelectedValue) : sel.value;
+  const items = (typeof inventoryItems !== 'undefined' && Array.isArray(inventoryItems)) ? inventoryItems : [];
+
+  let optionsHtml = `<option value="">&#x1F4E6; Link to Inventory (optional)</option>`;
+  const sorted = [...items].sort((a, b) => (a.item_name || '').localeCompare(b.item_name || ''));
+  sorted.forEach(inv => {
+    const qty = Number(inv.quantity) || 0;
+    const unit = inv.unit || 'pcs';
+    optionsHtml += `<option value="${inv.id}">&#x1F4E6; ${inv.item_name} (${qty} ${unit})</option>`;
+  });
+  sel.innerHTML = optionsHtml;
+  if (currentVal) {
+    sel.value = currentVal;
   }
 }
 
@@ -1617,36 +1689,53 @@ if (maintForm) {
     const date = document.getElementById('maintDate').value;
     const lifespan = document.getElementById('maintLifespan').value;
     const unit = document.getElementById('maintLifespanUnit').value;
+    const invLinkVal = document.getElementById('maintInventoryLink') ? document.getElementById('maintInventoryLink').value : '';
     const lifespanVal = lifespan ? parseFloat(lifespan) : null;
     
     if (!name || !date) return;
     
     if (editMaintenanceId) {
-      const { error } = await supabaseClient.from('item_tracker').update({
+      const updateObj = {
         item_name: name,
         last_replaced: date,
         lifespan_months: lifespanVal,
-        lifespan_unit: unit
-      }).eq('id', editMaintenanceId);
+        lifespan_unit: unit,
+        inventory_item_id: invLinkVal || null
+      };
+      let { error } = await supabaseClient.from('item_tracker').update(updateObj).eq('id', editMaintenanceId);
+      if (error && (error.message || '').includes('inventory_item_id')) {
+        // Graceful fallback if column not yet added in Supabase
+        delete updateObj.inventory_item_id;
+        ({ error } = await supabaseClient.from('item_tracker').update(updateObj).eq('id', editMaintenanceId));
+      }
       
       if (!error) {
+        saveLocalReplenishInvLink(editMaintenanceId, invLinkVal);
         await fetchTrackerItems();
         cancelEditMaintenance();
         renderMaintenanceTab();
       } else { alert(error.message); }
     } else {
       const newId = Math.floor(Math.random() * 2100000000).toString();
-      const { error } = await supabaseClient.from('item_tracker').insert([{
+      const insertObj = {
         id: newId,
         item_name: name,
         last_replaced: date,
         lifespan_months: lifespanVal,
-        lifespan_unit: unit
-      }]);
+        lifespan_unit: unit,
+        inventory_item_id: invLinkVal || null
+      };
+      let { error } = await supabaseClient.from('item_tracker').insert([insertObj]);
+      if (error && (error.message || '').includes('inventory_item_id')) {
+        delete insertObj.inventory_item_id;
+        ({ error } = await supabaseClient.from('item_tracker').insert([insertObj]));
+      }
       
       if (!error) {
+        saveLocalReplenishInvLink(newId, invLinkVal);
         await fetchTrackerItems();
         maintForm.reset();
+        if (document.getElementById('maintInventoryLink')) document.getElementById('maintInventoryLink').value = '';
         renderMaintenanceTab();
       } else { alert(error.message); }
     }
@@ -1661,6 +1750,7 @@ function editMaintenance(id) {
   document.getElementById('maintDate').value = item.last_replaced;
   document.getElementById('maintLifespan').value = item.lifespan_months || '';
   document.getElementById('maintLifespanUnit').value = item.lifespan_unit || 'months';
+  populateMaintInventoryDropdown(getLinkedInventoryId(item));
   document.getElementById('maintSubmitBtn').innerText = 'Update Item';
   document.getElementById('maintCancelBtn').style.display = 'inline-block';
 }
@@ -1668,6 +1758,7 @@ function editMaintenance(id) {
 function cancelEditMaintenance() {
   editMaintenanceId = null;
   document.getElementById('maintenanceForm').reset();
+  if (document.getElementById('maintInventoryLink')) document.getElementById('maintInventoryLink').value = '';
   document.getElementById('maintSubmitBtn').innerText = 'Add Item';
   document.getElementById('maintCancelBtn').style.display = 'none';
 }
@@ -1740,12 +1831,44 @@ async function replacedToday(id) {
   }).eq('id', id);
   
   if (!error) {
+    // If linked to an Inventory item, automatically deduct 1 stock
+    let inventoryMsg = '';
+    const linkedInvId = getLinkedInventoryId(item);
+    if (linkedInvId && typeof inventoryItems !== 'undefined' && Array.isArray(inventoryItems)) {
+      const invItem = inventoryItems.find(x => String(x.id) === String(linkedInvId));
+      if (invItem) {
+        const oldQty = Number(invItem.quantity) || 0;
+        const unit = invItem.unit || 'pcs';
+        if (oldQty > 0) {
+          const newQty = oldQty - 1;
+          const nowIso = new Date().toISOString();
+          invItem.quantity = newQty;
+          invItem.updated_at = nowIso;
+          const { error: invErr } = await supabaseClient
+            .from('inventory_items')
+            .update({ quantity: newQty, updated_at: nowIso })
+            .eq('id', invItem.id);
+          if (!invErr) {
+            inventoryMsg = `\n\n📦 Inventory deducted: ${invItem.item_name} (${newQty} ${unit} left)`;
+            if (newQty === 0) {
+              inventoryMsg += ` — OUT OF STOCK!`;
+            }
+          } else {
+            console.warn('Could not deduct inventory:', invErr.message);
+          }
+          if (typeof renderInventory === 'function') renderInventory();
+        } else {
+          inventoryMsg = `\n\n⚠️ Note: "${invItem.item_name}" is already at 0 ${unit} in Inventory!`;
+        }
+      }
+    }
+
     await fetchTrackerItems();
     renderMaintenanceTab();
     
     // Quick confirmation
     const durDesc = formatDurationDays(daysLasted);
-    alert(`✅ Marked "${item.item_name}" as replaced today!\n\nThe piece you replaced lasted: ${durDesc} (${prevDate} to ${todayStr}).`);
+    alert(`✅ Marked "${item.item_name}" as replaced today!\n\nThe piece you replaced lasted: ${durDesc} (${prevDate} to ${todayStr}).${inventoryMsg}`);
   } else {
     alert(error.message);
   }
@@ -3261,6 +3384,8 @@ async function fetchInventoryItems() {
       inventoryItems = data || [];
     }
     renderInventory();
+    if (typeof populateMaintInventoryDropdown === 'function') populateMaintInventoryDropdown();
+    if (typeof renderMaintenanceTab === 'function') renderMaintenanceTab();
   } catch (err) {
     console.warn('Inventory fetch exception:', err.message);
     inventoryFetchError = err.message;
@@ -3458,6 +3583,8 @@ async function adjustInventoryStock(id, delta) {
   item.quantity = newQty;
   item.updated_at = nowIso;
   renderInventory();
+  if (typeof populateMaintInventoryDropdown === 'function') populateMaintInventoryDropdown();
+  if (typeof renderMaintenanceTab === 'function') renderMaintenanceTab();
 
   const { error } = await supabaseClient
     .from('inventory_items')

@@ -629,6 +629,9 @@
           <select id="maintLifespanUnit" style="background: transparent; color: #94a3b8; border: none; font-size: 0.8rem; cursor: pointer;"><option value="months">Months</option><option value="days">Days</option></select>
         </div>
         <input type="date" id="maintDate" required style="flex:1; min-width: 130px;">
+        <select id="maintInventoryLink" style="flex:1.5; min-width: 180px; background: #0f172a; color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.35); border-radius: 6px; padding: 8px; font-size: 0.85rem;" title="Deduct 1 from this Inventory stock when clicking Replaced Today">
+          <option value="">&#x1F4E6; Link to Inventory (optional)</option>
+        </select>
         <button type="submit" class="submit-btn" id="maintSubmitBtn" style="margin:0; width:auto; padding: 8px 16px;">Add Item</button>
         <button type="button" class="cancel-btn" id="maintCancelBtn" onclick="cancelEditMaintenance()" style="display: none; width: auto; margin:0; padding: 8px 16px;">Cancel</button>
       </form>
