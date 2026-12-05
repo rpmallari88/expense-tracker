@@ -3371,6 +3371,8 @@ let inventoryItems = [];
 let editInventoryId = null;
 let invStatusFilter = 'ALL';
 let inventoryFetchError = null;
+let lastRenderedInvOrder = [];
+const pendingInvSync = {};
 
 async function fetchInventoryItems() {
   try {
@@ -3422,7 +3424,7 @@ function setInventoryFilter(status) {
   renderInventory();
 }
 
-function renderInventory() {
+function renderInventory(preserveOrder = false) {
   const container = document.getElementById('inventoryListContainer');
   if (!container) return;
 
@@ -3463,39 +3465,51 @@ function renderInventory() {
   const catFilter = document.getElementById('invCategoryFilter') ? document.getElementById('invCategoryFilter').value : 'ALL';
   const searchQuery = document.getElementById('invSearchInput') ? document.getElementById('invSearchInput').value.trim().toLowerCase() : '';
 
-  let filtered = inventoryItems.filter(item => {
-    const qty = Number(item.quantity) || 0;
-    const minStock = item.min_stock !== null && item.min_stock !== undefined ? Number(item.min_stock) : 1;
+  let filtered = [];
 
-    if (invStatusFilter === 'NEED_BUY' && qty > minStock) return false;
-    if (invStatusFilter === 'OUT' && qty > 0) return false;
-    if (invStatusFilter === 'IN_STOCK' && qty <= minStock) return false;
+  if (preserveOrder && lastRenderedInvOrder.length > 0) {
+    // Keep cards in their exact current positions so rapid -1 / +1 clicks never shift items under the cursor
+    const itemMap = new Map(inventoryItems.map(it => [String(it.id), it]));
+    filtered = lastRenderedInvOrder
+      .map(id => itemMap.get(String(id)))
+      .filter(Boolean);
+  } else {
+    filtered = inventoryItems.filter(item => {
+      const qty = Number(item.quantity) || 0;
+      const minStock = item.min_stock !== null && item.min_stock !== undefined ? Number(item.min_stock) : 1;
 
-    if (catFilter !== 'ALL' && (item.category || 'Household') !== catFilter) return false;
+      if (invStatusFilter === 'NEED_BUY' && qty > minStock) return false;
+      if (invStatusFilter === 'OUT' && qty > 0) return false;
+      if (invStatusFilter === 'IN_STOCK' && qty <= minStock) return false;
 
-    if (searchQuery) {
-      const nameMatch = (item.item_name || '').toLowerCase().includes(searchQuery);
-      const catMatch = (item.category || '').toLowerCase().includes(searchQuery);
-      const noteMatch = (item.notes || '').toLowerCase().includes(searchQuery);
-      if (!nameMatch && !catMatch && !noteMatch) return false;
-    }
+      if (catFilter !== 'ALL' && (item.category || 'Household') !== catFilter) return false;
 
-    return true;
-  });
+      if (searchQuery) {
+        const nameMatch = (item.item_name || '').toLowerCase().includes(searchQuery);
+        const catMatch = (item.category || '').toLowerCase().includes(searchQuery);
+        const noteMatch = (item.notes || '').toLowerCase().includes(searchQuery);
+        if (!nameMatch && !catMatch && !noteMatch) return false;
+      }
 
-  // Sort: Out of stock first -> Low stock second -> In stock third, then alphabetical
-  filtered.sort((a, b) => {
-    const getPriority = (it) => {
-      const q = Number(it.quantity) || 0;
-      const m = it.min_stock !== null && it.min_stock !== undefined ? Number(it.min_stock) : 1;
-      if (q <= 0) return 0;
-      if (q <= m) return 1;
-      return 2;
-    };
-    const pDiff = getPriority(a) - getPriority(b);
-    if (pDiff !== 0) return pDiff;
-    return (a.item_name || '').localeCompare(b.item_name || '');
-  });
+      return true;
+    });
+
+    // Sort: Out of stock first -> Low stock second -> In stock third, then alphabetical
+    filtered.sort((a, b) => {
+      const getPriority = (it) => {
+        const q = Number(it.quantity) || 0;
+        const m = it.min_stock !== null && it.min_stock !== undefined ? Number(it.min_stock) : 1;
+        if (q <= 0) return 0;
+        if (q <= m) return 1;
+        return 2;
+      };
+      const pDiff = getPriority(a) - getPriority(b);
+      if (pDiff !== 0) return pDiff;
+      return (a.item_name || '').localeCompare(b.item_name || '');
+    });
+
+    lastRenderedInvOrder = filtered.map(item => String(item.id));
+  }
 
   if (filtered.length === 0) {
     container.innerHTML = `
@@ -3579,15 +3593,65 @@ async function adjustInventoryStock(id, delta, customLabel = null, skipUndoToast
   const item = inventoryItems.find(x => String(x.id) === String(id));
   if (!item) return;
 
+  const key = String(id);
   const currentQty = Number(item.quantity) || 0;
   const newQty = Math.max(0, currentQty + delta);
   if (newQty === currentQty) return;
 
   const nowIso = new Date().toISOString();
-  // Optimistic instant UI update
+  const isQuickTap = (customLabel === null && !skipUndoToast);
+
+  if (isQuickTap) {
+    // Batch rapid -1 / +1 taps on the same item without shifting card positions
+    if (!pendingInvSync[key]) {
+      pendingInvSync[key] = { startQty: currentQty, timer: null };
+    }
+    item.quantity = newQty;
+    item.updated_at = nowIso;
+    renderInventory(true);
+
+    clearTimeout(pendingInvSync[key].timer);
+    pendingInvSync[key].timer = setTimeout(async () => {
+      const pending = pendingInvSync[key];
+      delete pendingInvSync[key];
+      if (!pending) return;
+
+      const startQty = pending.startQty;
+      const finalQty = Number(item.quantity) || 0;
+      const totalDelta = finalQty - startQty;
+      if (totalDelta === 0) return;
+
+      const syncIso = new Date().toISOString();
+      item.updated_at = syncIso;
+
+      const { error } = await supabaseClient
+        .from('inventory_items')
+        .update({ quantity: finalQty, updated_at: syncIso })
+        .eq('id', id);
+
+      if (error) {
+        alert('Failed to update stock: ' + error.message);
+        await fetchInventoryItems();
+      } else {
+        const label = totalDelta < 0 ? `Used (${totalDelta})` : `Added (+${totalDelta})`;
+        await logInventoryHistory(item, startQty, finalQty, label);
+        showInventoryUndoToast(item.id, item.item_name, startQty, finalQty, item.unit || 'pcs');
+        if (typeof populateMaintInventoryDropdown === 'function') populateMaintInventoryDropdown();
+        if (typeof renderMaintenanceTab === 'function') renderMaintenanceTab();
+      }
+    }, 400);
+    return;
+  }
+
+  // Immediate sync for Restock, Undo, Restore, etc.
+  if (pendingInvSync[key]) {
+    clearTimeout(pendingInvSync[key].timer);
+    delete pendingInvSync[key];
+  }
+
   item.quantity = newQty;
   item.updated_at = nowIso;
-  renderInventory();
+  renderInventory(true);
   if (typeof populateMaintInventoryDropdown === 'function') populateMaintInventoryDropdown();
   if (typeof renderMaintenanceTab === 'function') renderMaintenanceTab();
 
