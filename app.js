@@ -90,6 +90,7 @@ async function checkAuthSession() {
     await fetchFuelLogs();
     await fetchCarServices();
     await fetchInventoryItems();
+    await fetchInventoryHistory();
     await fetchHistory();
 
     syncAndApplyFilters(currentYearMonth);
@@ -1849,6 +1850,9 @@ async function replacedToday(id) {
             .update({ quantity: newQty, updated_at: nowIso })
             .eq('id', invItem.id);
           if (!invErr) {
+            if (typeof logInventoryHistory === 'function') {
+              await logInventoryHistory(invItem, oldQty, newQty, `Replaced Today (${item.item_name})`);
+            }
             inventoryMsg = `\n\n📦 Inventory deducted: ${invItem.item_name} (${newQty} ${unit} left)`;
             if (newQty === 0) {
               inventoryMsg += ` — OUT OF STOCK!`;
@@ -3543,7 +3547,8 @@ function renderInventory() {
             </div>
             ${item.notes ? `<div style="font-size: 0.78rem; color: #cbd5e1; margin-top: 6px; font-style: italic;">${item.notes}</div>` : ''}
           </div>
-          <div style="display: flex; gap: 6px;">
+          <div style="display: flex; gap: 6px; align-items: center;">
+            <button type="button" onclick="openInventoryHistory('${safeId}')" style="background:none; border:none; color:#facc15; cursor:pointer; font-size:0.9rem; padding: 2px 4px;" title="View Stock History">&#x1F4DC;</button>
             <button type="button" onclick="editInventory('${safeId}')" style="background:none; border:none; color:#38bdf8; cursor:pointer; font-weight:bold; font-size:0.9rem; padding: 2px 4px;" title="Edit">&#x270F;</button>
             <button type="button" onclick="deleteInventory('${safeId}')" style="background:none; border:none; color:#ef4444; cursor:pointer; font-weight:bold; font-size:1.1rem; padding: 2px 4px;" title="Delete">&times;</button>
           </div>
@@ -3570,7 +3575,7 @@ function renderInventory() {
   }).join('');
 }
 
-async function adjustInventoryStock(id, delta) {
+async function adjustInventoryStock(id, delta, customLabel = null, skipUndoToast = false) {
   const item = inventoryItems.find(x => String(x.id) === String(id));
   if (!item) return;
 
@@ -3594,6 +3599,12 @@ async function adjustInventoryStock(id, delta) {
   if (error) {
     alert('Failed to update stock: ' + error.message);
     await fetchInventoryItems();
+  } else {
+    const label = customLabel || (delta < 0 ? `Used (${delta})` : `Added (+${delta})`);
+    await logInventoryHistory(item, currentQty, newQty, label);
+    if (!skipUndoToast) {
+      showInventoryUndoToast(item.id, item.item_name, currentQty, newQty, item.unit || 'pcs');
+    }
   }
 }
 
@@ -3611,7 +3622,7 @@ async function restockInventoryItem(id) {
     return;
   }
 
-  await adjustInventoryStock(id, addQty);
+  await adjustInventoryStock(id, addQty, `Restocked (+${addQty})`);
 }
 
 const inventoryForm = document.getElementById('inventoryForm');
@@ -3635,6 +3646,9 @@ if (inventoryForm) {
 
     try {
       if (editInventoryId) {
+        const existingItem = inventoryItems.find(x => String(x.id) === String(editInventoryId));
+        const prevQty = existingItem ? (Number(existingItem.quantity) || 0) : qtyVal;
+
         const { error } = await supabaseClient
           .from('inventory_items')
           .update({
@@ -3649,6 +3663,9 @@ if (inventoryForm) {
           .eq('id', editInventoryId);
 
         if (!error) {
+          if (existingItem && prevQty !== qtyVal) {
+            await logInventoryHistory({ id: editInventoryId, item_name: nameVal, unit: unitVal }, prevQty, qtyVal, 'Edited manually');
+          }
           await fetchInventoryItems();
           cancelEditInventory();
         } else {
@@ -3724,4 +3741,190 @@ async function deleteInventory(id) {
   } else {
     alert(error.message);
   }
+}
+
+// ==========================================
+// INVENTORY HISTORY & ONE-TAP UNDO / RESTORE
+// ==========================================
+let inventoryHistory = [];
+let lastInventoryUndo = null;
+let invUndoToastTimer = null;
+
+function getLocalInventoryHistory() {
+  try {
+    return JSON.parse(localStorage.getItem('inventory_history_local') || '[]');
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveLocalInventoryHistory(list) {
+  try {
+    // Keep most recent 200 entries locally
+    localStorage.setItem('inventory_history_local', JSON.stringify(list.slice(0, 200)));
+  } catch (e) {}
+}
+
+async function fetchInventoryHistory() {
+  try {
+    const { data, error } = await supabaseClient
+      .from('inventory_history')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(200);
+
+    if (!error && data) {
+      inventoryHistory = data;
+      saveLocalInventoryHistory(data);
+    } else {
+      inventoryHistory = getLocalInventoryHistory();
+    }
+  } catch (e) {
+    inventoryHistory = getLocalInventoryHistory();
+  }
+}
+
+async function logInventoryHistory(item, oldQty, newQty, actionLabel) {
+  if (!item) return;
+  const record = {
+    id: Math.floor(Math.random() * 2100000000).toString(),
+    item_id: String(item.id),
+    item_name: item.item_name || 'Item',
+    old_qty: Number(oldQty) || 0,
+    new_qty: Number(newQty) || 0,
+    delta: (Number(newQty) || 0) - (Number(oldQty) || 0),
+    action: actionLabel || 'Updated',
+    created_at: new Date().toISOString()
+  };
+
+  inventoryHistory.unshift(record);
+  saveLocalInventoryHistory(inventoryHistory);
+
+  try {
+    const { error } = await supabaseClient.from('inventory_history').insert([record]);
+    if (error) {
+      console.warn('Could not save inventory_history to Supabase (stored locally):', error.message);
+    }
+  } catch (e) {
+    console.warn('inventory_history insert exception:', e);
+  }
+}
+
+function showInventoryUndoToast(itemId, itemName, oldQty, newQty, unit) {
+  lastInventoryUndo = { itemId, itemName, oldQty, newQty, unit };
+  const toast = document.getElementById('invUndoToast');
+  const textEl = document.getElementById('invUndoToastText');
+  if (!toast || !textEl) return;
+
+  textEl.innerHTML = `<strong>${itemName}</strong>: ${oldQty} &rarr; <strong>${newQty} ${unit}</strong>`;
+  toast.style.display = 'flex';
+
+  if (invUndoToastTimer) clearTimeout(invUndoToastTimer);
+  invUndoToastTimer = setTimeout(() => {
+    hideInventoryUndoToast();
+  }, 6000);
+}
+
+function hideInventoryUndoToast() {
+  const toast = document.getElementById('invUndoToast');
+  if (toast) toast.style.display = 'none';
+  if (invUndoToastTimer) {
+    clearTimeout(invUndoToastTimer);
+    invUndoToastTimer = null;
+  }
+}
+
+async function undoLastInventoryChange() {
+  if (!lastInventoryUndo) return;
+  const { itemId, itemName, oldQty } = lastInventoryUndo;
+  lastInventoryUndo = null;
+  hideInventoryUndoToast();
+
+  const item = inventoryItems.find(x => String(x.id) === String(itemId));
+  if (!item) return;
+
+  const currentQty = Number(item.quantity) || 0;
+  const delta = oldQty - currentQty;
+  if (delta === 0) return;
+
+  await adjustInventoryStock(itemId, delta, `Undone (${itemName})`, true);
+}
+
+function openInventoryHistory(filterItemId = null) {
+  const modal = document.getElementById('inventoryHistoryModal');
+  const titleEl = document.getElementById('invHistoryTitle');
+  const subtitleEl = document.getElementById('invHistorySubtitle');
+  const bodyEl = document.getElementById('invHistoryBody');
+  if (!modal || !bodyEl) return;
+
+  let records = inventoryHistory && inventoryHistory.length > 0 ? inventoryHistory : getLocalInventoryHistory();
+
+  if (filterItemId) {
+    const item = inventoryItems.find(x => String(x.id) === String(filterItemId));
+    const itemName = item ? item.item_name : 'Item';
+    titleEl.innerHTML = `&#x1F4DC; Stock History: ${itemName}`;
+    subtitleEl.innerText = 'Tap Restore on any past entry to revert to that stock count';
+    records = records.filter(r => String(r.item_id) === String(filterItemId));
+  } else {
+    titleEl.innerHTML = `&#x1F4DC; Inventory Stock History`;
+    subtitleEl.innerText = 'All recent stock changes — tap Restore to revert accidental clicks';
+  }
+
+  if (records.length === 0) {
+    bodyEl.innerHTML = `<p style="color:#94a3b8; text-align:center; padding: 20px;">No stock changes recorded yet. Every -1, +1, Restock, or Replace will appear here.</p>`;
+  } else {
+    bodyEl.innerHTML = records.map(r => {
+      const d = r.created_at ? new Date(r.created_at) : null;
+      const dateStr = d && !isNaN(d)
+        ? `${d.getDate()}-${d.toLocaleString('default', { month: 'short' })}-${d.getFullYear()}, ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+        : '';
+      const deltaNum = Number(r.delta) || 0;
+      const deltaColor = deltaNum < 0 ? '#f87171' : '#4ade80';
+      const deltaText = deltaNum > 0 ? `+${deltaNum}` : `${deltaNum}`;
+      const safeItemId = String(r.item_id).replace(/'/g, "\\'");
+      const safeItemName = (r.item_name || 'Item').replace(/'/g, "\\'");
+
+      return `
+        <div style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <div style="flex: 1; min-width: 170px;">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <strong style="color: #f8fafc; font-size: 0.95rem;">${r.item_name}</strong>
+              <span style="color: ${deltaColor}; font-weight: bold; font-size: 0.85rem;">${r.old_qty} &rarr; ${r.new_qty} (${deltaText})</span>
+            </div>
+            <div style="font-size: 0.76rem; color: #94a3b8; margin-top: 3px;">
+              <span>${r.action || 'Updated'}</span> &bull; <span>${dateStr}</span>
+            </div>
+          </div>
+          <button type="button" onclick="restoreInventoryStock('${safeItemId}', ${Number(r.old_qty)}, '${safeItemName}')" style="background: rgba(250, 204, 21, 0.15); border: 1px solid rgba(250, 204, 21, 0.5); color: #facc15; border-radius: 6px; padding: 5px 10px; font-size: 0.76rem; font-weight: bold; cursor: pointer; width: auto; margin: 0; white-space: nowrap;" title="Restore stock back to ${r.old_qty}">&#x21A9;&#xFE0F; Restore to ${r.old_qty}</button>
+        </div>
+      `;
+    }).join('');
+  }
+
+  modal.style.display = 'flex';
+}
+
+function closeInventoryHistoryModal() {
+  const modal = document.getElementById('inventoryHistoryModal');
+  if (modal) modal.style.display = 'none';
+}
+
+async function restoreInventoryStock(itemId, targetQty, itemName) {
+  const item = inventoryItems.find(x => String(x.id) === String(itemId));
+  if (!item) {
+    alert(`"${itemName}" no longer exists in Inventory.`);
+    return;
+  }
+
+  const currentQty = Number(item.quantity) || 0;
+  if (currentQty === targetQty) {
+    alert(`"${item.item_name}" is already at ${targetQty} ${item.unit || 'pcs'}.`);
+    return;
+  }
+
+  if (!confirm(`Restore "${item.item_name}" from ${currentQty} back to ${targetQty} ${item.unit || 'pcs'}?`)) return;
+
+  const delta = targetQty - currentQty;
+  await adjustInventoryStock(itemId, delta, `Restored to ${targetQty}`, true);
+  openInventoryHistory();
 }

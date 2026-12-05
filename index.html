@@ -999,6 +999,7 @@
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
           <button type="button" id="invFilterAllBtn" onclick="setInventoryFilter('ALL')" style="padding: 6px 14px; border-radius: 20px; border: 1px solid #38bdf8; background: #38bdf8; color: #000; font-weight: bold; font-size: 0.82rem; cursor: pointer;">All</button>
           <button type="button" id="invFilterNeedBuyBtn" onclick="setInventoryFilter('NEED_BUY')" style="padding: 6px 14px; border-radius: 20px; border: 1px solid #ef4444; background: rgba(239, 68, 68, 0.15); color: #fca5a5; font-weight: bold; font-size: 0.82rem; cursor: pointer;">&#x1F6D2; Need to Buy</button>
+          <button type="button" onclick="openInventoryHistory()" style="padding: 6px 14px; border-radius: 20px; border: 1px solid #facc15; background: rgba(250, 204, 21, 0.15); color: #facc15; font-weight: bold; font-size: 0.82rem; cursor: pointer;" title="View stock change history and restore previous counts">&#x1F4DC; Stock History</button>
           <select id="invCategoryFilter" onchange="renderInventory()" style="padding: 6px 10px; border-radius: 8px; background: #0f172a; color: #f8fafc; border: 1px solid rgba(255,255,255,0.2); font-size: 0.82rem;">
             <option value="ALL">All Categories</option>
             <option value="Household">Household</option>
@@ -1021,6 +1022,29 @@
         <!-- Inventory items render here -->
       </div>
     </div>
+  </div>
+
+  <!-- Inventory Stock History Modal -->
+  <div class="modal-overlay" id="inventoryHistoryModal" style="display:none; align-items:center; justify-content:center;">
+    <div class="modal-content" style="max-width: 560px; width: 92%; max-height: 85vh; display:flex; flex-direction:column; background: #0b1329; border: 1px solid rgba(74, 222, 128, 0.45); padding: 18px; border-radius: 12px; box-shadow: 0 10px 35px rgba(0,0,0,0.85);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 12px; border-bottom: 1px solid rgba(74, 222, 128, 0.25); padding-bottom: 10px;">
+        <div>
+          <h4 id="invHistoryTitle" style="margin:0; color:#4ade80; font-size:1.15rem;">&#x1F4DC; Inventory Stock History</h4>
+          <div id="invHistorySubtitle" style="font-size:0.8rem; color:#94a3b8; margin-top:2px;">Tap Restore on any past entry to revert accidental clicks</div>
+        </div>
+        <button onclick="closeInventoryHistoryModal()" style="background:none; border:none; color:#cbd5e1; font-size:1.5rem; cursor:pointer; line-height: 1; width: auto; margin: 0; padding: 0 4px;">&times;</button>
+      </div>
+      <div id="invHistoryBody" style="flex:1; overflow-y:auto; padding-right: 4px;">
+        <!-- History entries render here -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Inventory Undo Toast -->
+  <div id="invUndoToast" style="display:none; position:fixed; bottom:20px; left:50%; transform:translateX(-50%); z-index:9999; background:#0f172a; border:1px solid #facc15; color:#f8fafc; padding:10px 16px; border-radius:10px; box-shadow:0 8px 25px rgba(0,0,0,0.75); align-items:center; gap:14px; max-width:92vw; font-size:0.88rem;">
+    <span id="invUndoToastText">Stock updated</span>
+    <button type="button" onclick="undoLastInventoryChange()" style="background:#facc15; color:#000; border:none; border-radius:6px; padding:5px 12px; font-weight:bold; cursor:pointer; width:auto; margin:0; white-space:nowrap;">&#x21A9;&#xFE0F; Undo</button>
+    <button type="button" onclick="hideInventoryUndoToast()" style="background:none; border:none; color:#94a3b8; font-size:1.2rem; cursor:pointer; width:auto; margin:0; padding:0 2px; line-height:1;">&times;</button>
   </div>
 
   <!-- Replenishment History Modal -->
