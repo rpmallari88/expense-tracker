@@ -1,10 +1,11 @@
-const CACHE_NAME = 'expense-tracker-v34';
+const CACHE_NAME = 'expense-tracker-v35';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './app.js',
   './styles.css',
-  './icon.png'
+  './icon.png',
+  './starry-night.jpg'
 ];
 
 self.addEventListener('install', event => {

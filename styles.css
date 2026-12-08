@@ -2,8 +2,8 @@
 
 body { 
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; 
-  /* Actual Vincent van Gogh Starry Night painting as background */
-  background: url('https://upload.wikimedia.org/wikipedia/commons/thumb/e/ea/Van_Gogh_-_Starry_Night_-_Google_Art_Project.jpg/1920px-Van_Gogh_-_Starry_Night_-_Google_Art_Project.jpg') no-repeat center center fixed;
+  /* Actual Vincent van Gogh Starry Night painting as local background (never rate-limited) */
+  background: #0a1428 url('./starry-night.jpg') no-repeat center center fixed;
   background-size: cover;
   margin: 0; padding: 20px; color: #f8fafc; 
 }

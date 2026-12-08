@@ -3373,6 +3373,8 @@ let invStatusFilter = 'ALL';
 let inventoryFetchError = null;
 let lastRenderedInvOrder = [];
 const pendingInvSync = {};
+let editingStockItemId = null;
+let editingStockDraftQty = 0;
 
 async function fetchInventoryItems() {
   try {
@@ -3549,6 +3551,36 @@ function renderInventory(preserveOrder = false) {
     }
 
     const safeId = String(item.id).replace(/'/g, "\\'");
+    const isEditingStock = editingStockItemId !== null && String(editingStockItemId) === String(item.id);
+
+    const stockControlsHtml = isEditingStock ? `
+        <!-- Edit Stock Mode (Explicit Save Required) -->
+        <div style="background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.55); padding: 10px; border-radius: 8px; display: flex; flex-direction: column; gap: 8px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+            <button type="button" onclick="stepDraftInventoryStock(-1)" style="width: 44px; height: 38px; border-radius: 8px; border: 1px solid #ef4444; background: rgba(239, 68, 68, 0.25); color: #fca5a5; font-size: 1.05rem; font-weight: bold; cursor: pointer; margin: 0; padding: 0;">-1</button>
+
+            <div style="text-align: center; flex: 1; display: flex; flex-direction: column; align-items: center;">
+              <input type="number" id="invDraftQtyInput" min="0" value="${editingStockDraftQty}" oninput="setDraftInventoryStock(this.value)" style="width: 78px; text-align: center; font-size: 1.25rem; font-weight: bold; color: #f8fafc; background: rgba(0, 0, 0, 0.6); border: 1px solid #38bdf8; border-radius: 6px; padding: 4px 6px; margin: 0;">
+              <div style="font-size: 0.72rem; color: #bae6fd; margin-top: 2px;">${unit} (was ${qty})</div>
+            </div>
+
+            <button type="button" onclick="stepDraftInventoryStock(1)" style="width: 44px; height: 38px; border-radius: 8px; border: 1px solid #4ade80; background: rgba(74, 222, 128, 0.2); color: #86efac; font-size: 1.05rem; font-weight: bold; cursor: pointer; margin: 0; padding: 0;">+1</button>
+          </div>
+          <div style="display: flex; gap: 6px;">
+            <button type="button" onclick="saveEditInventoryStock('${safeId}')" style="flex: 1; background: #16a34a; border: 1px solid #4ade80; color: #fff; border-radius: 6px; padding: 7px 10px; font-size: 0.82rem; font-weight: bold; cursor: pointer; margin: 0;">&#x1F4BE; Save Stock</button>
+            <button type="button" onclick="cancelEditInventoryStock()" style="flex: 0.7; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.25); color: #cbd5e1; border-radius: 6px; padding: 7px 10px; font-size: 0.82rem; font-weight: bold; cursor: pointer; margin: 0;">Cancel</button>
+          </div>
+        </div>
+    ` : `
+        <!-- Locked Stock Display (Tap Update Stock to edit safely) -->
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; background: rgba(255,255,255,0.04); padding: 10px 12px; border-radius: 8px;">
+          <div style="display: flex; align-items: baseline; gap: 6px;">
+            <span style="font-size: 1.55rem; font-weight: bold; color: ${qtyColor}; line-height: 1.1;">${qty}</span>
+            <span style="font-size: 0.82rem; color: #94a3b8;">${unit}</span>
+          </div>
+          <button type="button" onclick="startEditInventoryStock('${safeId}')" style="background: rgba(250, 204, 21, 0.16); border: 1px solid rgba(250, 204, 21, 0.55); color: #facc15; border-radius: 7px; padding: 7px 12px; font-size: 0.8rem; font-weight: bold; cursor: pointer; width: auto; margin: 0; white-space: nowrap;">&#x270F;&#xFE0F; Update Stock</button>
+        </div>
+    `;
 
     return `
       <div style="background: rgba(0, 0, 0, 0.45); border: 1px solid ${borderColor}; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;">
@@ -3563,22 +3595,12 @@ function renderInventory(preserveOrder = false) {
           </div>
           <div style="display: flex; gap: 6px; align-items: center;">
             <button type="button" onclick="openInventoryHistory('${safeId}')" style="background:none; border:none; color:#facc15; cursor:pointer; font-size:0.9rem; padding: 2px 4px;" title="View Stock History">&#x1F4DC;</button>
-            <button type="button" onclick="editInventory('${safeId}')" style="background:none; border:none; color:#38bdf8; cursor:pointer; font-weight:bold; font-size:0.9rem; padding: 2px 4px;" title="Edit">&#x270F;</button>
+            <button type="button" onclick="editInventory('${safeId}')" style="background:none; border:none; color:#38bdf8; cursor:pointer; font-weight:bold; font-size:0.9rem; padding: 2px 4px;" title="Edit Item Details">&#x270F;</button>
             <button type="button" onclick="deleteInventory('${safeId}')" style="background:none; border:none; color:#ef4444; cursor:pointer; font-weight:bold; font-size:1.1rem; padding: 2px 4px;" title="Delete">&times;</button>
           </div>
         </div>
 
-        <!-- Quick Stock Controls -->
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; background: rgba(255,255,255,0.04); padding: 8px 10px; border-radius: 8px;">
-          <button type="button" onclick="adjustInventoryStock('${safeId}', -1)" ${qty <= 0 ? 'disabled' : ''} style="width: 44px; height: 38px; border-radius: 8px; border: 1px solid #ef4444; background: ${qty <= 0 ? 'rgba(239,68,68,0.08)' : 'rgba(239, 68, 68, 0.25)'}; color: ${qty <= 0 ? '#64748b' : '#fca5a5'}; font-size: 1.05rem; font-weight: bold; cursor: ${qty <= 0 ? 'not-allowed' : 'pointer'}; margin: 0; padding: 0;">-1</button>
-
-          <div style="text-align: center; flex: 1;">
-            <div style="font-size: 1.45rem; font-weight: bold; color: ${qtyColor}; line-height: 1.1;">${qty}</div>
-            <div style="font-size: 0.75rem; color: #94a3b8;">${unit}</div>
-          </div>
-
-          <button type="button" onclick="adjustInventoryStock('${safeId}', 1)" style="width: 44px; height: 38px; border-radius: 8px; border: 1px solid #4ade80; background: rgba(74, 222, 128, 0.2); color: #86efac; font-size: 1.05rem; font-weight: bold; cursor: pointer; margin: 0; padding: 0;">+1</button>
-        </div>
+        ${stockControlsHtml}
 
         <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.75rem; color: #94a3b8;">
           <span>${updatedStr} ${minStock >= 0 ? `&bull; Alert &le; ${minStock}` : ''}</span>
@@ -3587,6 +3609,55 @@ function renderInventory(preserveOrder = false) {
       </div>
     `;
   }).join('');
+}
+
+function startEditInventoryStock(id) {
+  const item = inventoryItems.find(x => String(x.id) === String(id));
+  if (!item) return;
+  editingStockItemId = String(id);
+  editingStockDraftQty = Number(item.quantity) || 0;
+  renderInventory(true);
+}
+
+function stepDraftInventoryStock(delta) {
+  editingStockDraftQty = Math.max(0, (Number(editingStockDraftQty) || 0) + delta);
+  const inputEl = document.getElementById('invDraftQtyInput');
+  if (inputEl) inputEl.value = editingStockDraftQty;
+}
+
+function setDraftInventoryStock(val) {
+  const parsed = parseInt(val, 10);
+  editingStockDraftQty = isNaN(parsed) ? 0 : Math.max(0, parsed);
+}
+
+function cancelEditInventoryStock() {
+  editingStockItemId = null;
+  renderInventory(true);
+}
+
+async function saveEditInventoryStock(id) {
+  const item = inventoryItems.find(x => String(x.id) === String(id));
+  if (!item) return;
+
+  const inputEl = document.getElementById('invDraftQtyInput');
+  let targetQty = editingStockDraftQty;
+  if (inputEl && inputEl.value !== '') {
+    const parsed = parseInt(inputEl.value, 10);
+    if (!isNaN(parsed)) targetQty = Math.max(0, parsed);
+  }
+
+  const currentQty = Number(item.quantity) || 0;
+  const delta = targetQty - currentQty;
+
+  editingStockItemId = null;
+
+  if (delta === 0) {
+    renderInventory(true);
+    return;
+  }
+
+  const label = delta < 0 ? `Updated (${delta})` : `Updated (+${delta})`;
+  await adjustInventoryStock(id, delta, label, false);
 }
 
 async function adjustInventoryStock(id, delta, customLabel = null, skipUndoToast = false) {
