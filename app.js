@@ -341,7 +341,7 @@ function calculateSummaries() {
     const isEmergency = isEmergencyTx(tx);
     const isGas = desc.includes('gas') || desc.includes('bapco');
 
-    if (isEmergency) {
+    if (isEmergency && method === 'Credit Card') {
       emergencyTotal += amt;
     }
 
