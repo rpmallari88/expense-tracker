@@ -4165,24 +4165,14 @@ function setSarFormMode(mode) {
 }
 
 function autoEstimateSarBhd() {
-  if (sarFormMode !== 'EXCHANGE') return;
+  const labelEl = document.getElementById('sarDeductLabel');
+  if (!labelEl) return;
   const sarVal = parseFloat(document.getElementById('sarAmount')?.value);
-  const bhdEl = document.getElementById('sarBhdPaid');
-  if (bhdEl && !isNaN(sarVal) && sarVal > 0) {
-    bhdEl.value = (sarVal / SAR_TO_BHD_RATE).toFixed(3);
-  } else if (bhdEl && (isNaN(sarVal) || sarVal <= 0)) {
-    bhdEl.value = '';
-  }
-}
-
-function autoEstimateSarFromBhd() {
-  if (sarFormMode !== 'EXCHANGE') return;
-  const bhdVal = parseFloat(document.getElementById('sarBhdPaid')?.value);
-  const sarEl = document.getElementById('sarAmount');
-  if (sarEl && !isNaN(bhdVal) && bhdVal > 0) {
-    sarEl.value = (bhdVal * SAR_TO_BHD_RATE).toFixed(2);
-  } else if (sarEl && (isNaN(bhdVal) || bhdVal <= 0)) {
-    sarEl.value = '';
+  if (!isNaN(sarVal) && sarVal > 0) {
+    const bhdVal = (sarVal / SAR_TO_BHD_RATE).toFixed(3);
+    labelEl.innerText = `Also deduct BHD ${bhdVal} from BBK Emergency (BenefitPay)`;
+  } else {
+    labelEl.innerText = 'Also deduct BHD from BBK Emergency (BenefitPay) — 10 SAR = 1 BHD';
   }
 }
 
@@ -4323,9 +4313,10 @@ if (sarCashForm) {
     const descVal = document.getElementById('sarDesc').value.trim();
     const amtSarVal = parseFloat(document.getElementById('sarAmount').value);
     const notesVal = document.getElementById('sarNotes').value.trim();
-    const bhdPaidRaw = document.getElementById('sarBhdPaid') ? parseFloat(document.getElementById('sarBhdPaid').value) : NaN;
-    const bhdPaidVal = (sarFormMode === 'EXCHANGE' && !isNaN(bhdPaidRaw) && bhdPaidRaw > 0) ? bhdPaidRaw : null;
     const deductBBKEmerg = sarFormMode === 'EXCHANGE' && document.getElementById('sarDeductBBKEmergency')?.checked;
+    const bhdPaidVal = (sarFormMode === 'EXCHANGE' && deductBBKEmerg && !isNaN(amtSarVal) && amtSarVal > 0)
+      ? Number((amtSarVal / SAR_TO_BHD_RATE).toFixed(3))
+      : null;
     const submitBtn = document.getElementById('sarSubmitBtn');
 
     if (!dateVal || !descVal || isNaN(amtSarVal) || amtSarVal <= 0) return;
@@ -4430,9 +4421,9 @@ if (sarCashForm) {
         } else {
           await fetchSarTransactions();
           sarCashForm.reset();
-          sarBhdManuallyEdited = false;
           if (document.getElementById('sarDate')) document.getElementById('sarDate').value = new Date().toISOString().split('T')[0];
           if (document.getElementById('sarDeductBBKEmergency')) document.getElementById('sarDeductBBKEmergency').checked = true;
+          autoEstimateSarBhd();
           setSarFormMode(sarFormMode);
         }
       }
@@ -4456,14 +4447,11 @@ function editSarTx(id) {
   document.getElementById('sarDesc').value = tx.description || '';
   document.getElementById('sarAmount').value = tx.amount_sar !== undefined ? tx.amount_sar : '';
   document.getElementById('sarNotes').value = tx.notes || '';
-  if (document.getElementById('sarBhdPaid')) {
-    document.getElementById('sarBhdPaid').value = tx.bhd_paid ? Number(tx.bhd_paid).toFixed(3) : '';
-    sarBhdManuallyEdited = !!tx.bhd_paid;
-  }
   if (document.getElementById('sarDeductBBKEmergency')) {
     document.getElementById('sarDeductBBKEmergency').checked = !!tx.linked_tx_id;
     document.getElementById('sarDeductBBKEmergency').disabled = true;
   }
+  autoEstimateSarBhd();
   if (document.getElementById('sarCancelBtn')) document.getElementById('sarCancelBtn').style.display = 'inline-block';
   setSarFormMode(sarFormMode);
   document.getElementById('sarDesc').focus();
@@ -4471,13 +4459,13 @@ function editSarTx(id) {
 
 function cancelEditSarTx() {
   editSarTxId = null;
-  sarBhdManuallyEdited = false;
   if (sarCashForm) sarCashForm.reset();
   if (document.getElementById('sarDate')) document.getElementById('sarDate').value = new Date().toISOString().split('T')[0];
   if (document.getElementById('sarDeductBBKEmergency')) {
     document.getElementById('sarDeductBBKEmergency').disabled = false;
     document.getElementById('sarDeductBBKEmergency').checked = true;
   }
+  autoEstimateSarBhd();
   if (document.getElementById('sarCancelBtn')) document.getElementById('sarCancelBtn').style.display = 'none';
   setSarFormMode(sarFormMode);
 }
