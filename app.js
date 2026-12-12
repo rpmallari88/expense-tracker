@@ -91,6 +91,7 @@ async function checkAuthSession() {
     await fetchCarServices();
     await fetchInventoryItems();
     await fetchInventoryHistory();
+    await fetchSarTransactions();
     await fetchHistory();
 
     syncAndApplyFilters(currentYearMonth);
@@ -216,6 +217,9 @@ function switchTab(tabId, btnElement) {
   }
   if (tabId === 'inventoryTab') {
     if (typeof renderInventory === 'function') renderInventory();
+  }
+  if (tabId === 'sarCashTab') {
+    if (typeof renderSarCashTab === 'function') renderSarCashTab();
   }
 }
 
@@ -4062,4 +4066,441 @@ async function restoreInventoryStock(itemId, targetQty, itemName) {
   const delta = targetQty - currentQty;
   await adjustInventoryStock(itemId, delta, `Restored to ${targetQty}`, true);
   openInventoryHistory();
+}
+
+// ==========================================
+// SAUDI RIYALS (SAR) CASH WALLET MODULE
+// ==========================================
+let sarTransactions = [];
+let sarFormMode = 'EXPENSE'; // 'EXPENSE' or 'EXCHANGE'
+let sarFilterMode = 'ALL';   // 'ALL', 'EXCHANGE', 'EXPENSE'
+let editSarTxId = null;
+let sarFetchError = null;
+let sarBhdManuallyEdited = false;
+
+const SAR_TO_BHD_RATE = 10; // Fixed 10 SAR = 1.000 BHD
+
+const sarDateInput = document.getElementById('sarDate');
+if (sarDateInput) sarDateInput.value = new Date().toISOString().split('T')[0];
+
+async function fetchSarTransactions() {
+  try {
+    const { data, error } = await supabaseClient
+      .from('sar_transactions')
+      .select('*')
+      .order('date', { ascending: false })
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.warn('SAR transactions fetch error:', error.message);
+      sarFetchError = error.message;
+      sarTransactions = [];
+    } else {
+      sarFetchError = null;
+      sarTransactions = data || [];
+    }
+    renderSarCashTab();
+  } catch (err) {
+    console.warn('SAR transactions fetch exception:', err.message);
+    sarFetchError = err.message;
+  }
+}
+
+function setSarFormMode(mode) {
+  sarFormMode = mode;
+  const expBtn = document.getElementById('sarModeExpenseBtn');
+  const exchBtn = document.getElementById('sarModeExchangeBtn');
+  const exchFields = document.getElementById('sarExchangeFields');
+  const amtLabel = document.getElementById('sarAmountLabel');
+  const descEl = document.getElementById('sarDesc');
+  const submitBtn = document.getElementById('sarSubmitBtn');
+
+  if (mode === 'EXCHANGE') {
+    if (expBtn) {
+      expBtn.style.background = 'rgba(0, 0, 0, 0.35)';
+      expBtn.style.color = '#fca5a5';
+      expBtn.style.borderColor = 'rgba(239, 68, 68, 0.45)';
+    }
+    if (exchBtn) {
+      exchBtn.style.background = 'rgba(16, 185, 129, 0.3)';
+      exchBtn.style.color = '#fff';
+      exchBtn.style.borderColor = '#34d399';
+    }
+    if (exchFields) exchFields.style.display = 'flex';
+    if (amtLabel) {
+      amtLabel.innerText = 'SAR Cash Received';
+      amtLabel.style.color = '#34d399';
+    }
+    if (descEl && !editSarTxId && !descEl.value.trim()) {
+      descEl.placeholder = 'e.g. Currency Exchange (BHD to SAR)';
+    }
+    if (submitBtn) {
+      submitBtn.innerHTML = editSarTxId ? '&#x1F4BE; Update Exchange' : '&#x1F4B1; Add SAR Cash';
+      submitBtn.style.background = '#059669';
+    }
+  } else {
+    if (expBtn) {
+      expBtn.style.background = 'rgba(239, 68, 68, 0.25)';
+      expBtn.style.color = '#fff';
+      expBtn.style.borderColor = '#f87171';
+    }
+    if (exchBtn) {
+      exchBtn.style.background = 'rgba(0, 0, 0, 0.35)';
+      exchBtn.style.color = '#6ee7b7';
+      exchBtn.style.borderColor = 'rgba(52, 211, 153, 0.45)';
+    }
+    if (exchFields) exchFields.style.display = 'none';
+    if (amtLabel) {
+      amtLabel.innerText = 'Amount Spent (SAR)';
+      amtLabel.style.color = '#f87171';
+    }
+    if (descEl && !editSarTxId && !descEl.value.trim()) {
+      descEl.placeholder = 'e.g. Al Baik, Khobar Mall, Coffee';
+    }
+    if (submitBtn) {
+      submitBtn.innerHTML = editSarTxId ? '&#x1F4BE; Update SAR Expense' : '&#x1F4B8; Log SAR Expense';
+      submitBtn.style.background = '#dc2626';
+    }
+  }
+}
+
+function autoEstimateSarBhd() {
+  if (sarFormMode !== 'EXCHANGE') return;
+  const sarVal = parseFloat(document.getElementById('sarAmount')?.value);
+  const bhdEl = document.getElementById('sarBhdPaid');
+  if (bhdEl && !isNaN(sarVal) && sarVal > 0) {
+    bhdEl.value = (sarVal / SAR_TO_BHD_RATE).toFixed(3);
+  } else if (bhdEl && (isNaN(sarVal) || sarVal <= 0)) {
+    bhdEl.value = '';
+  }
+}
+
+function autoEstimateSarFromBhd() {
+  if (sarFormMode !== 'EXCHANGE') return;
+  const bhdVal = parseFloat(document.getElementById('sarBhdPaid')?.value);
+  const sarEl = document.getElementById('sarAmount');
+  if (sarEl && !isNaN(bhdVal) && bhdVal > 0) {
+    sarEl.value = (bhdVal * SAR_TO_BHD_RATE).toFixed(2);
+  } else if (sarEl && (isNaN(bhdVal) || bhdVal <= 0)) {
+    sarEl.value = '';
+  }
+}
+
+function setSarFilter(mode) {
+  sarFilterMode = mode;
+  const allBtn = document.getElementById('sarFilterAllBtn');
+  const exchBtn = document.getElementById('sarFilterExchangeBtn');
+  const expBtn = document.getElementById('sarFilterExpenseBtn');
+
+  if (allBtn) {
+    allBtn.style.background = mode === 'ALL' ? '#34d399' : 'rgba(52, 211, 153, 0.15)';
+    allBtn.style.color = mode === 'ALL' ? '#000' : '#a7f3d0';
+  }
+  if (exchBtn) {
+    exchBtn.style.background = mode === 'EXCHANGE' ? '#38bdf8' : 'rgba(56, 189, 248, 0.15)';
+    exchBtn.style.color = mode === 'EXCHANGE' ? '#000' : '#bae6fd';
+  }
+  if (expBtn) {
+    expBtn.style.background = mode === 'EXPENSE' ? '#ef4444' : 'rgba(239, 68, 68, 0.15)';
+    expBtn.style.color = mode === 'EXPENSE' ? '#fff' : '#fca5a5';
+  }
+  renderSarCashTab();
+}
+
+function renderSarCashTab() {
+  let totalAdded = 0;
+  let totalSpent = 0;
+
+  sarTransactions.forEach(tx => {
+    const amt = Number(tx.amount_sar) || 0;
+    if (tx.type === 'EXCHANGE') totalAdded += amt;
+    else totalSpent += amt;
+  });
+
+  const balanceSar = totalAdded - totalSpent;
+  const approxBhd = balanceSar / 10;
+
+  // Update Dashboard KPI Card
+  const kpiSarEl = document.getElementById('kpiSarCashOnHand');
+  const kpiSarBhdEl = document.getElementById('kpiSarCashBhdApprox');
+  if (kpiSarEl) kpiSarEl.innerText = `SAR ${balanceSar.toFixed(2)}`;
+  if (kpiSarBhdEl) kpiSarBhdEl.innerHTML = `&approx; BHD ${approxBhd.toFixed(3)}`;
+
+  // Update SAR Tab Summary Cards
+  if (document.getElementById('sarBalanceVal')) document.getElementById('sarBalanceVal').innerText = `SAR ${balanceSar.toFixed(2)}`;
+  if (document.getElementById('sarBalanceBhdVal')) document.getElementById('sarBalanceBhdVal').innerHTML = `&approx; BHD ${approxBhd.toFixed(3)}`;
+  if (document.getElementById('sarTotalAddedVal')) document.getElementById('sarTotalAddedVal').innerText = `SAR ${totalAdded.toFixed(2)}`;
+  if (document.getElementById('sarTotalSpentVal')) document.getElementById('sarTotalSpentVal').innerText = `SAR ${totalSpent.toFixed(2)}`;
+
+  const container = document.getElementById('sarTxListContainer');
+  if (!container) return;
+
+  if (sarFetchError) {
+    container.innerHTML = `
+      <div style="background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; border-radius: 8px; padding: 16px; text-align: center; color: #fca5a5;">
+        <strong>SAR Cash table not set up in Supabase yet.</strong><br>
+        <span style="font-size: 0.85rem; color: #cbd5e1;">Please run the <code>sar_transactions</code> SQL query in your Supabase SQL Editor, then refresh this page.</span>
+      </div>
+    `;
+    return;
+  }
+
+  const searchQuery = document.getElementById('sarSearchInput') ? document.getElementById('sarSearchInput').value.trim().toLowerCase() : '';
+
+  const filtered = sarTransactions.filter(tx => {
+    if (sarFilterMode !== 'ALL' && tx.type !== sarFilterMode) return false;
+    if (searchQuery) {
+      const descMatch = (tx.description || '').toLowerCase().includes(searchQuery);
+      const noteMatch = (tx.notes || '').toLowerCase().includes(searchQuery);
+      const dateMatch = (tx.date || '').includes(searchQuery);
+      if (!descMatch && !noteMatch && !dateMatch) return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = `
+      <p style="color:#94a3b8; text-align:center; padding: 20px;">
+        ${sarTransactions.length === 0 ? 'No SAR transactions yet. Tap "Exchange / Add SAR" to add your Saudi Riyals cash!' : 'No matching SAR transactions found.'}
+      </p>
+    `;
+    return;
+  }
+
+  container.innerHTML = filtered.map(tx => {
+    const isExchange = tx.type === 'EXCHANGE';
+    const amt = Number(tx.amount_sar) || 0;
+    const bhdPaid = tx.bhd_paid !== null && tx.bhd_paid !== undefined ? Number(tx.bhd_paid) : 0;
+    const safeId = String(tx.id).replace(/'/g, "\\'");
+
+    const d = tx.date ? new Date(tx.date + 'T00:00:00') : null;
+    const dateStr = d && !isNaN(d)
+      ? `${d.getDate()}-${d.toLocaleString('default', { month: 'short' })}-${d.getFullYear()}`
+      : (tx.date || '');
+
+    const borderColor = isExchange ? 'rgba(52, 211, 153, 0.45)' : 'rgba(248, 113, 113, 0.35)';
+    const amtColor = isExchange ? '#34d399' : '#f87171';
+    const sign = isExchange ? '+' : '-';
+    const typeBadge = isExchange
+      ? `<span style="background: rgba(16, 185, 129, 0.2); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.45); padding: 2px 7px; border-radius: 10px; font-size: 0.7rem; font-weight: bold;">&#x1F4B1; ADDED / EXCHANGE</span>`
+      : `<span style="background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.4); padding: 2px 7px; border-radius: 10px; font-size: 0.7rem; font-weight: bold;">&#x1F4B8; SAR CASH</span>`;
+
+    const bhdBadge = (isExchange && bhdPaid > 0)
+      ? `<span style="background: rgba(250, 204, 21, 0.15); color: #facc15; border: 1px solid rgba(250, 204, 21, 0.4); padding: 2px 7px; border-radius: 10px; font-size: 0.7rem;">Paid BHD ${bhdPaid.toFixed(3)}${tx.linked_tx_id ? ' &bull; BBK Emergency' : ''}</span>`
+      : '';
+
+    return `
+      <div style="background: rgba(0, 0, 0, 0.45); border: 1px solid ${borderColor}; border-radius: 10px; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <div style="flex: 1; min-width: 180px;">
+          <div style="font-size: 1rem; font-weight: bold; color: #f8fafc;">${tx.description}</div>
+          <div style="display: flex; align-items: center; gap: 6px; margin-top: 4px; flex-wrap: wrap;">
+            <span style="font-size: 0.76rem; color: #94a3b8;">${dateStr}</span>
+            ${typeBadge}
+            ${bhdBadge}
+          </div>
+          ${tx.notes ? `<div style="font-size: 0.78rem; color: #cbd5e1; margin-top: 5px; font-style: italic;">${tx.notes}</div>` : ''}
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <div style="text-align: right;">
+            <div style="font-size: 1.15rem; font-weight: bold; color: ${amtColor};">${sign}SAR ${amt.toFixed(2)}</div>
+            <div style="font-size: 0.72rem; color: #94a3b8;">&approx; BHD ${(amt / 10).toFixed(3)}</div>
+          </div>
+          <div style="display: flex; gap: 4px;">
+            <button type="button" onclick="editSarTx('${safeId}')" style="background:none; border:none; color:#38bdf8; cursor:pointer; font-weight:bold; font-size:0.9rem; padding: 4px;" title="Edit">&#x270F;</button>
+            <button type="button" onclick="deleteSarTx('${safeId}')" style="background:none; border:none; color:#ef4444; cursor:pointer; font-weight:bold; font-size:1.1rem; padding: 4px;" title="Delete">&times;</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+const sarCashForm = document.getElementById('sarCashForm');
+if (sarCashForm) {
+  sarCashForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const dateVal = document.getElementById('sarDate').value;
+    const descVal = document.getElementById('sarDesc').value.trim();
+    const amtSarVal = parseFloat(document.getElementById('sarAmount').value);
+    const notesVal = document.getElementById('sarNotes').value.trim();
+    const bhdPaidRaw = document.getElementById('sarBhdPaid') ? parseFloat(document.getElementById('sarBhdPaid').value) : NaN;
+    const bhdPaidVal = (sarFormMode === 'EXCHANGE' && !isNaN(bhdPaidRaw) && bhdPaidRaw > 0) ? bhdPaidRaw : null;
+    const deductBBKEmerg = sarFormMode === 'EXCHANGE' && document.getElementById('sarDeductBBKEmergency')?.checked;
+    const submitBtn = document.getElementById('sarSubmitBtn');
+
+    if (!dateVal || !descVal || isNaN(amtSarVal) || amtSarVal <= 0) return;
+
+    submitBtn.disabled = true;
+    submitBtn.innerText = 'Saving...';
+
+    try {
+      if (editSarTxId) {
+        const existing = sarTransactions.find(x => String(x.id) === String(editSarTxId));
+        let linkedTxId = existing ? existing.linked_tx_id : null;
+
+        // If this exchange has a linked BHD transaction in transactions, keep it synced
+        if (linkedTxId && sarFormMode === 'EXCHANGE' && bhdPaidVal > 0) {
+          const bhdDesc = `SAR Exchange: ${descVal} (${amtSarVal.toFixed(2)} SAR)`;
+          await supabaseClient
+            .from('transactions')
+            .update({
+              date: dateVal,
+              description: bhdDesc,
+              amount: bhdPaidVal,
+              year_month: dateVal.substring(0, 7)
+            })
+            .eq('id', linkedTxId);
+          await fetchTransactions();
+          syncAndApplyFilters(monthPicker ? monthPicker.value : currentYearMonth);
+        }
+
+        const { error } = await supabaseClient
+          .from('sar_transactions')
+          .update({
+            date: dateVal,
+            type: sarFormMode,
+            description: descVal,
+            amount_sar: amtSarVal,
+            bhd_paid: bhdPaidVal,
+            notes: notesVal
+          })
+          .eq('id', editSarTxId);
+
+        if (error) {
+          alert('Error updating SAR transaction: ' + error.message);
+        } else {
+          await fetchSarTransactions();
+          cancelEditSarTx();
+        }
+      } else {
+        let linkedTxId = null;
+
+        // Optional: Also log BHD BenefitPay + Emergency expense so BBK Emergency deducts automatically
+        if (sarFormMode === 'EXCHANGE' && deductBBKEmerg && bhdPaidVal > 0) {
+          const { data: { user } } = await supabaseClient.auth.getUser();
+          const year_month = dateVal.substring(0, 7);
+          const bhdDesc = `SAR Exchange: ${descVal} (${amtSarVal.toFixed(2)} SAR)`;
+
+          const { data: txData, error: txErr } = await supabaseClient
+            .from('transactions')
+            .insert([{
+              date: dateVal,
+              description: bhdDesc,
+              amount: bhdPaidVal,
+              payment_method: 'BenefitPay',
+              is_emergency: true,
+              is_grocery: false,
+              is_paid: true,
+              year_month: year_month,
+              user_id: user.id
+            }])
+            .select();
+
+          if (txErr) {
+            alert('Error deducting BHD from BBK Emergency: ' + txErr.message);
+            return;
+          }
+
+          if (txData && txData.length > 0) {
+            linkedTxId = String(txData[0].id);
+            await logTransactionHistory('CREATED', txData[0], `SAR Exchange (${amtSarVal.toFixed(2)} SAR) — BenefitPay Emergency (${bhdPaidVal.toFixed(3)} BHD)`);
+          }
+
+          await fetchTransactions();
+          syncAndApplyFilters(monthPicker ? monthPicker.value : currentYearMonth);
+          await renderBBKTab();
+        }
+
+        const newId = Math.floor(Math.random() * 2100000000).toString();
+        const { error } = await supabaseClient
+          .from('sar_transactions')
+          .insert([{
+            id: newId,
+            date: dateVal,
+            type: sarFormMode,
+            description: descVal,
+            amount_sar: amtSarVal,
+            bhd_paid: bhdPaidVal,
+            linked_tx_id: linkedTxId,
+            notes: notesVal
+          }]);
+
+        if (error) {
+          alert('Error saving SAR transaction: ' + error.message);
+        } else {
+          await fetchSarTransactions();
+          sarCashForm.reset();
+          sarBhdManuallyEdited = false;
+          if (document.getElementById('sarDate')) document.getElementById('sarDate').value = new Date().toISOString().split('T')[0];
+          if (document.getElementById('sarDeductBBKEmergency')) document.getElementById('sarDeductBBKEmergency').checked = true;
+          setSarFormMode(sarFormMode);
+        }
+      }
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      submitBtn.disabled = false;
+      setSarFormMode(sarFormMode);
+    }
+  });
+}
+
+function editSarTx(id) {
+  const tx = sarTransactions.find(x => String(x.id) === String(id));
+  if (!tx) return;
+
+  editSarTxId = id;
+  setSarFormMode(tx.type === 'EXCHANGE' ? 'EXCHANGE' : 'EXPENSE');
+
+  document.getElementById('sarDate').value = tx.date || new Date().toISOString().split('T')[0];
+  document.getElementById('sarDesc').value = tx.description || '';
+  document.getElementById('sarAmount').value = tx.amount_sar !== undefined ? tx.amount_sar : '';
+  document.getElementById('sarNotes').value = tx.notes || '';
+  if (document.getElementById('sarBhdPaid')) {
+    document.getElementById('sarBhdPaid').value = tx.bhd_paid ? Number(tx.bhd_paid).toFixed(3) : '';
+    sarBhdManuallyEdited = !!tx.bhd_paid;
+  }
+  if (document.getElementById('sarDeductBBKEmergency')) {
+    document.getElementById('sarDeductBBKEmergency').checked = !!tx.linked_tx_id;
+    document.getElementById('sarDeductBBKEmergency').disabled = true;
+  }
+  if (document.getElementById('sarCancelBtn')) document.getElementById('sarCancelBtn').style.display = 'inline-block';
+  setSarFormMode(sarFormMode);
+  document.getElementById('sarDesc').focus();
+}
+
+function cancelEditSarTx() {
+  editSarTxId = null;
+  sarBhdManuallyEdited = false;
+  if (sarCashForm) sarCashForm.reset();
+  if (document.getElementById('sarDate')) document.getElementById('sarDate').value = new Date().toISOString().split('T')[0];
+  if (document.getElementById('sarDeductBBKEmergency')) {
+    document.getElementById('sarDeductBBKEmergency').disabled = false;
+    document.getElementById('sarDeductBBKEmergency').checked = true;
+  }
+  if (document.getElementById('sarCancelBtn')) document.getElementById('sarCancelBtn').style.display = 'none';
+  setSarFormMode(sarFormMode);
+}
+
+async function deleteSarTx(id) {
+  const tx = sarTransactions.find(x => String(x.id) === String(id));
+  const label = tx ? `${tx.description} (SAR ${Number(tx.amount_sar).toFixed(2)})` : 'this SAR entry';
+  if (!confirm(`Delete "${label}"?`)) return;
+
+  const { error } = await supabaseClient.from('sar_transactions').delete().eq('id', id);
+  if (error) {
+    alert(error.message);
+    return;
+  }
+
+  if (tx && tx.linked_tx_id) {
+    if (confirm('This SAR Exchange also deducted BHD from your BBK Emergency (BenefitPay). Do you want to delete that BHD deduction too?')) {
+      await supabaseClient.from('transactions').delete().eq('id', tx.linked_tx_id);
+      await fetchTransactions();
+      syncAndApplyFilters(monthPicker ? monthPicker.value : currentYearMonth);
+      await renderBBKTab();
+    }
+  }
+
+  await fetchSarTransactions();
 }
