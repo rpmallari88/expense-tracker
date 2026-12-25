@@ -87,7 +87,7 @@ jobs:
             }
             dueReplenishments.sort((a, b) => a.diffDays - b.diffDays);
 
-            // 2. Fetch Upcoming Warranties (warranties expiring in 0..30 days)
+            // 2. Fetch Upcoming Warranties (warranties expiring in 0..7 days)
             const warRes = await fetch(`${url}/rest/v1/warranties?select=*`, { headers });
             if (!warRes.ok) throw new Error(`Failed to fetch warranties: ${warRes.status} ${await warRes.text()}`);
             const warrantyItems = await warRes.json();
@@ -108,7 +108,7 @@ jobs:
               }
 
               const diffDays = Math.ceil((expDate - today) / (1000 * 60 * 60 * 24));
-              if (diffDays >= 0 && diffDays <= 30) {
+              if (diffDays >= 0 && diffDays <= 7) {
                 upcomingWarranties.push({
                   name: w.item_name || "Unnamed warranty",
                   diffDays,
@@ -132,7 +132,7 @@ jobs:
 
             if (upcomingWarranties.length > 0) {
               if (lines.length > 0) lines.push("");
-              lines.push("🛡️ UPCOMING WARRANTIES (<= 30 days):");
+              lines.push("🛡️ UPCOMING WARRANTIES (<= 7 days):");
               for (const w of upcomingWarranties) {
                 let status = w.diffDays === 0 ? "Expires TODAY" : `Expires in ${w.diffDays}d (${w.expDate})`;
                 lines.push(`• ${w.name} — ${status}`);
@@ -152,7 +152,7 @@ jobs:
                 const testRes = await fetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
                   method: "POST",
                   headers: testHeaders,
-                  body: "All clear today! No replenishments due (<= 7d) or upcoming warranties (<= 30d)."
+                  body: "All clear today! No replenishments or warranties due within 7 days."
                 });
                 console.log("Sent manual test notification:", testRes.status);
               } else {
