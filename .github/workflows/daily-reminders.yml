@@ -36,9 +36,11 @@ jobs:
 
             const headers = {
               apikey: key,
-              Authorization: `Bearer ${key}`,
               "Content-Type": "application/json"
             };
+            if (!key.startsWith("sb_")) {
+              headers.Authorization = `Bearer ${key}`;
+            }
 
             // Current date in Bahrain time (UTC+3)
             const nowBahrain = new Date(Date.now() + 3 * 60 * 60 * 1000);
