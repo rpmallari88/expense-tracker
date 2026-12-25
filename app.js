@@ -99,7 +99,11 @@ async function checkAuthSession() {
     renderBBKSavingsTab();
     calculateBatelco();
 
-    switchTab('dashboardTab', document.querySelector('.nav-tabs .tab-btn'));
+    if (window.location.hash === '#maintenance') {
+      switchTab('maintenanceTab');
+    } else {
+      switchTab('dashboardTab', document.querySelector('.nav-tabs .tab-btn'));
+    }
   } else {
     loginModal.style.display = 'flex';
     appContainer.style.display = 'none';
