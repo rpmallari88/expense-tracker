@@ -2,8 +2,8 @@ name: Daily Replenishment & Warranty Reminders
 
 on:
   schedule:
-    # 6:00 PM Bahrain time (UTC+3) = 15:00 UTC every day
-    - cron: '0 15 * * *'
+    # 6:07 PM Bahrain time (UTC+3) = 15:07 UTC every day (off-minute avoids GitHub's :00 traffic drops)
+    - cron: '7 15 * * *'
   workflow_dispatch:
     inputs:
       send_test_if_empty:
