@@ -1150,6 +1150,15 @@
 
       <!-- Log BP Form -->
       <form id="bpForm" style="display:flex; flex-direction:column; gap:10px; margin-bottom:16px; background: rgba(0,0,0,0.45); padding: 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.12);">
+        <!-- 2-Reading Average Toggle + 1-Min Timer -->
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 8px 12px;">
+          <label style="display:flex; align-items:center; gap:8px; margin:0; cursor:pointer; color:#bae6fd; font-size:0.84rem; font-weight:bold;">
+            <input type="checkbox" id="bpAvgModeToggle" onchange="toggleBpAvgMode()" style="width:auto; margin:0; cursor:pointer;">
+            &#x1F4CA; 2-Reading Average Mode (1 min apart)
+          </label>
+          <button type="button" id="bpTimerBtn" onclick="startBpOneMinTimer()" style="display:none; background: rgba(250, 204, 21, 0.18); border: 1px solid #facc15; color: #facc15; border-radius: 6px; padding: 5px 12px; font-size: 0.78rem; font-weight: bold; cursor: pointer; width: auto; margin: 0;">&#x23F1;&#xFE0F; Start 1-Min Timer</button>
+        </div>
+
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
           <div style="flex: 1; min-width: 130px;">
             <label for="bpDate" style="font-size: 0.8rem; color: #cbd5e1; margin-bottom: 4px;">Date</label>
@@ -1160,16 +1169,37 @@
             <input type="time" id="bpTime" required style="padding: 9px;">
           </div>
           <div style="flex: 1; min-width: 105px;">
-            <label for="bpSystolic" style="font-size: 0.8rem; color: #f87171; margin-bottom: 4px;">Systolic (Top)</label>
-            <input type="number" id="bpSystolic" min="60" max="260" placeholder="e.g. 120" required style="padding: 9px; font-weight: bold;">
+            <label for="bpSystolic" id="bpSysLabel" style="font-size: 0.8rem; color: #f87171; margin-bottom: 4px;">Systolic (Top)</label>
+            <input type="number" id="bpSystolic" min="60" max="260" placeholder="e.g. 120" oninput="updateBpAvgPreview()" required style="padding: 9px; font-weight: bold;">
           </div>
           <div style="flex: 1; min-width: 105px;">
-            <label for="bpDiastolic" style="font-size: 0.8rem; color: #38bdf8; margin-bottom: 4px;">Diastolic (Bottom)</label>
-            <input type="number" id="bpDiastolic" min="40" max="180" placeholder="e.g. 80" required style="padding: 9px; font-weight: bold;">
+            <label for="bpDiastolic" id="bpDiaLabel" style="font-size: 0.8rem; color: #38bdf8; margin-bottom: 4px;">Diastolic (Bottom)</label>
+            <input type="number" id="bpDiastolic" min="40" max="180" placeholder="e.g. 80" oninput="updateBpAvgPreview()" required style="padding: 9px; font-weight: bold;">
           </div>
           <div style="flex: 1; min-width: 95px;">
-            <label for="bpPulse" style="font-size: 0.8rem; color: #4ade80; margin-bottom: 4px;">Pulse (bpm)</label>
-            <input type="number" id="bpPulse" min="30" max="220" placeholder="e.g. 72" style="padding: 9px;">
+            <label for="bpPulse" id="bpPulseLabel" style="font-size: 0.8rem; color: #4ade80; margin-bottom: 4px;">Pulse (bpm)</label>
+            <input type="number" id="bpPulse" min="30" max="220" placeholder="e.g. 72" oninput="updateBpAvgPreview()" style="padding: 9px;">
+          </div>
+        </div>
+
+        <!-- Second Reading Row (Only visible in 2-Reading Average Mode) -->
+        <div id="bpSecondReadingRow" style="display:none; flex-direction:column; gap:8px; background: rgba(255,255,255,0.04); border: 1px dashed rgba(56, 189, 248, 0.45); border-radius: 8px; padding: 10px;">
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
+            <div style="flex: 1; min-width: 105px;">
+              <label for="bpSystolic2" style="font-size: 0.8rem; color: #f87171; margin-bottom: 4px;">2nd Systolic</label>
+              <input type="number" id="bpSystolic2" min="60" max="260" placeholder="e.g. 118" oninput="updateBpAvgPreview()" style="padding: 9px; font-weight: bold;">
+            </div>
+            <div style="flex: 1; min-width: 105px;">
+              <label for="bpDiastolic2" style="font-size: 0.8rem; color: #38bdf8; margin-bottom: 4px;">2nd Diastolic</label>
+              <input type="number" id="bpDiastolic2" min="40" max="180" placeholder="e.g. 78" oninput="updateBpAvgPreview()" style="padding: 9px; font-weight: bold;">
+            </div>
+            <div style="flex: 1; min-width: 95px;">
+              <label for="bpPulse2" style="font-size: 0.8rem; color: #4ade80; margin-bottom: 4px;">2nd Pulse</label>
+              <input type="number" id="bpPulse2" min="30" max="220" placeholder="e.g. 70" oninput="updateBpAvgPreview()" style="padding: 9px;">
+            </div>
+          </div>
+          <div id="bpAvgPreviewBox" style="font-size: 0.84rem; color: #cbd5e1; background: rgba(0,0,0,0.4); border-radius: 6px; padding: 8px 10px; text-align: center;">
+            Enter Reading 1 and Reading 2 (1 min apart) to see your average
           </div>
         </div>
 

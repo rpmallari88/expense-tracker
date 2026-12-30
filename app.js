@@ -4509,6 +4509,119 @@ let bpLogs = [];
 let bpFilterMode = 'ALL'; // 'ALL', '7D', '30D', 'HIGH'
 let editBpId = null;
 let bpFetchError = null;
+let bpTimerInterval = null;
+
+function toggleBpAvgMode() {
+  const toggle = document.getElementById('bpAvgModeToggle');
+  const isAvg = !!(toggle && toggle.checked);
+  const row2 = document.getElementById('bpSecondReadingRow');
+  const timerBtn = document.getElementById('bpTimerBtn');
+  const sys1Label = document.getElementById('bpSysLabel');
+  const dia1Label = document.getElementById('bpDiaLabel');
+  const pulse1Label = document.getElementById('bpPulseLabel');
+  const sys2El = document.getElementById('bpSystolic2');
+  const dia2El = document.getElementById('bpDiastolic2');
+  const submitBtn = document.getElementById('bpSubmitBtn');
+
+  try { localStorage.setItem('bpAvgModeEnabled', isAvg ? '1' : '0'); } catch (e) {}
+
+  if (row2) row2.style.display = isAvg ? 'flex' : 'none';
+  if (timerBtn) timerBtn.style.display = isAvg ? 'inline-block' : 'none';
+  if (sys1Label) sys1Label.innerText = isAvg ? '1st Systolic' : 'Systolic (Top)';
+  if (dia1Label) dia1Label.innerText = isAvg ? '1st Diastolic' : 'Diastolic (Bottom)';
+  if (pulse1Label) pulse1Label.innerText = isAvg ? '1st Pulse' : 'Pulse (bpm)';
+  if (sys2El) sys2El.required = isAvg;
+  if (dia2El) dia2El.required = isAvg;
+  if (submitBtn && !editBpId) {
+    submitBtn.innerText = isAvg ? '+ Log Average BP' : '+ Log BP';
+  }
+  updateBpAvgPreview();
+}
+
+function updateBpAvgPreview() {
+  const box = document.getElementById('bpAvgPreviewBox');
+  const toggle = document.getElementById('bpAvgModeToggle');
+  if (!box || !toggle || !toggle.checked) return;
+
+  const s1 = parseInt(document.getElementById('bpSystolic')?.value, 10);
+  const d1 = parseInt(document.getElementById('bpDiastolic')?.value, 10);
+  const p1 = parseInt(document.getElementById('bpPulse')?.value, 10);
+  const s2 = parseInt(document.getElementById('bpSystolic2')?.value, 10);
+  const d2 = parseInt(document.getElementById('bpDiastolic2')?.value, 10);
+  const p2 = parseInt(document.getElementById('bpPulse2')?.value, 10);
+
+  if (isNaN(s1) || isNaN(d1) || isNaN(s2) || isNaN(d2)) {
+    box.innerHTML = 'Enter Reading 1 and Reading 2 (1 min apart) to see your average';
+    return;
+  }
+
+  const avgSys = Math.round((s1 + s2) / 2);
+  const avgDia = Math.round((d1 + d2) / 2);
+  let avgPulse = null;
+  if (!isNaN(p1) && !isNaN(p2)) avgPulse = Math.round((p1 + p2) / 2);
+  else if (!isNaN(p1)) avgPulse = p1;
+  else if (!isNaN(p2)) avgPulse = p2;
+
+  const cls = classifyBp(avgSys, avgDia);
+  const pulseStr = avgPulse !== null ? ` &bull; &#x2764;&#xFE0F; ${avgPulse} bpm` : '';
+  box.innerHTML = `Average to save: <strong style="color:${cls.color}; font-size:1rem;">${avgSys} / ${avgDia} mmHg</strong>${pulseStr} <span style="background:${cls.bg}; color:${cls.color}; border:1px solid ${cls.border}; padding:2px 7px; border-radius:10px; font-size:0.72rem; font-weight:bold; margin-left:4px;">${cls.label}</span>`;
+}
+
+function startBpOneMinTimer() {
+  const btn = document.getElementById('bpTimerBtn');
+  if (!btn) return;
+
+  if (bpTimerInterval) {
+    clearInterval(bpTimerInterval);
+    bpTimerInterval = null;
+    btn.innerHTML = '&#x23F1;&#xFE0F; Start 1-Min Timer';
+    btn.style.background = 'rgba(250, 204, 21, 0.18)';
+    btn.style.color = '#facc15';
+    btn.style.borderColor = '#facc15';
+    return;
+  }
+
+  let secsLeft = 60;
+  btn.innerHTML = `&#x23F1;&#xFE0F; Wait ${secsLeft}s... (tap to cancel)`;
+  btn.style.background = 'rgba(56, 189, 248, 0.25)';
+  btn.style.color = '#bae6fd';
+  btn.style.borderColor = '#38bdf8';
+
+  bpTimerInterval = setInterval(() => {
+    secsLeft--;
+    if (secsLeft <= 0) {
+      clearInterval(bpTimerInterval);
+      bpTimerInterval = null;
+      btn.innerHTML = '&#x2705; 1 Min Done — Take 2nd Reading!';
+      btn.style.background = 'rgba(74, 222, 128, 0.25)';
+      btn.style.color = '#4ade80';
+      btn.style.borderColor = '#4ade80';
+      if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+      setTimeout(() => {
+        if (!bpTimerInterval && btn) {
+          btn.innerHTML = '&#x23F1;&#xFE0F; Start 1-Min Timer';
+          btn.style.background = 'rgba(250, 204, 21, 0.18)';
+          btn.style.color = '#facc15';
+          btn.style.borderColor = '#facc15';
+        }
+      }, 6000);
+    } else {
+      btn.innerHTML = `&#x23F1;&#xFE0F; Wait ${secsLeft}s...`;
+    }
+  }, 1000);
+}
+
+// Restore saved preference for 2-reading average mode (default ON if previously enabled)
+(function initBpAvgMode() {
+  try {
+    const saved = localStorage.getItem('bpAvgModeEnabled');
+    const toggle = document.getElementById('bpAvgModeToggle');
+    if (toggle && saved === '1') {
+      toggle.checked = true;
+      toggleBpAvgMode();
+    }
+  } catch (e) {}
+})();
 
 function setBpDefaultDateTime() {
   const now = new Date();
@@ -4713,18 +4826,42 @@ if (bpForm) {
     e.preventDefault();
     const dateVal = document.getElementById('bpDate').value;
     const timeVal = document.getElementById('bpTime').value || '12:00';
-    const sysVal = parseInt(document.getElementById('bpSystolic').value, 10);
-    const diaVal = parseInt(document.getElementById('bpDiastolic').value, 10);
+    const isAvgMode = !editBpId && !!document.getElementById('bpAvgModeToggle')?.checked;
+
+    let sysVal = parseInt(document.getElementById('bpSystolic').value, 10);
+    let diaVal = parseInt(document.getElementById('bpDiastolic').value, 10);
     const pulseRaw = document.getElementById('bpPulse').value;
-    const pulseVal = pulseRaw !== '' ? parseInt(pulseRaw, 10) : null;
+    let pulseVal = pulseRaw !== '' ? parseInt(pulseRaw, 10) : null;
     const armVal = document.getElementById('bpArm').value || 'Left';
     const ctxVal = document.getElementById('bpContext').value || 'Morning';
-    const notesVal = document.getElementById('bpNotes').value.trim();
+    let notesVal = document.getElementById('bpNotes').value.trim();
     const submitBtn = document.getElementById('bpSubmitBtn');
 
     if (!dateVal || isNaN(sysVal) || isNaN(diaVal)) return;
 
-    const recordedAtIso = new Date(`${dateVal}T${timeVal}:00`).toISOString();
+    if (isAvgMode) {
+      const sys2 = parseInt(document.getElementById('bpSystolic2')?.value, 10);
+      const dia2 = parseInt(document.getElementById('bpDiastolic2')?.value, 10);
+      const pulse2Raw = document.getElementById('bpPulse2')?.value || '';
+      const pulse2 = pulse2Raw !== '' ? parseInt(pulse2Raw, 10) : null;
+
+      if (isNaN(sys2) || isNaN(dia2)) {
+        alert('Please enter both Reading 1 and Reading 2 to calculate the average.');
+        return;
+      }
+
+      const avgSummary = `Avg of 2 readings (${sysVal}/${diaVal} & ${sys2}/${dia2})`;
+      sysVal = Math.round((sysVal + sys2) / 2);
+      diaVal = Math.round((diaVal + dia2) / 2);
+      if (pulseVal !== null && pulse2 !== null) pulseVal = Math.round((pulseVal + pulse2) / 2);
+      else if (pulseVal === null && pulse2 !== null) pulseVal = pulse2;
+
+      notesVal = notesVal ? `${avgSummary} — ${notesVal}` : avgSummary;
+    }
+
+    const cleanTime = timeVal.length === 5 ? `${timeVal}:00` : timeVal;
+    const parsedDate = new Date(`${dateVal}T${cleanTime}`);
+    const recordedAtIso = isNaN(parsedDate.getTime()) ? new Date().toISOString() : parsedDate.toISOString();
 
     submitBtn.disabled = true;
     submitBtn.innerText = 'Saving...';
@@ -4769,7 +4906,12 @@ if (bpForm) {
           alert('Error saving BP reading: ' + error.message);
         } else {
           await fetchBpLogs();
+          const keepAvgChecked = !!document.getElementById('bpAvgModeToggle')?.checked;
           bpForm.reset();
+          if (document.getElementById('bpAvgModeToggle')) {
+            document.getElementById('bpAvgModeToggle').checked = keepAvgChecked;
+          }
+          toggleBpAvgMode();
           setBpDefaultDateTime();
         }
       }
@@ -4777,7 +4919,8 @@ if (bpForm) {
       alert(err.message);
     } finally {
       submitBtn.disabled = false;
-      submitBtn.innerText = editBpId ? 'Update BP' : '+ Log BP';
+      const isAvgNow = !editBpId && !!document.getElementById('bpAvgModeToggle')?.checked;
+      submitBtn.innerText = editBpId ? 'Update BP' : (isAvgNow ? '+ Log Average BP' : '+ Log BP');
     }
   });
 }
@@ -4787,6 +4930,10 @@ function editBpLog(id) {
   if (!rec) return;
 
   editBpId = id;
+  if (document.getElementById('bpAvgModeToggle')) {
+    document.getElementById('bpAvgModeToggle').checked = false;
+    toggleBpAvgMode();
+  }
   const d = rec.recorded_at ? new Date(rec.recorded_at) : new Date();
   if (!isNaN(d.getTime())) {
     const yyyy = d.getFullYear();
