@@ -92,6 +92,7 @@ async function checkAuthSession() {
     await fetchInventoryItems();
     await fetchInventoryHistory();
     await fetchSarTransactions();
+    await fetchBpLogs();
     await fetchHistory();
 
     syncAndApplyFilters(currentYearMonth);
@@ -224,6 +225,10 @@ function switchTab(tabId, btnElement) {
   }
   if (tabId === 'sarCashTab') {
     if (typeof renderSarCashTab === 'function') renderSarCashTab();
+  }
+  if (tabId === 'bpTab') {
+    if (typeof setBpDefaultDateTime === 'function' && !editBpId) setBpDefaultDateTime();
+    if (typeof renderBpTab === 'function') renderBpTab();
   }
 }
 
@@ -4495,4 +4500,377 @@ async function deleteSarTx(id) {
   }
 
   await fetchSarTransactions();
+}
+
+// ==========================================
+// BLOOD PRESSURE MONITOR MODULE
+// ==========================================
+let bpLogs = [];
+let bpFilterMode = 'ALL'; // 'ALL', '7D', '30D', 'HIGH'
+let editBpId = null;
+let bpFetchError = null;
+
+function setBpDefaultDateTime() {
+  const now = new Date();
+  const dateEl = document.getElementById('bpDate');
+  const timeEl = document.getElementById('bpTime');
+  const ctxEl = document.getElementById('bpContext');
+  if (dateEl) {
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    dateEl.value = `${yyyy}-${mm}-${dd}`;
+  }
+  if (timeEl) {
+    const hh = String(now.getHours()).padStart(2, '0');
+    const min = String(now.getMinutes()).padStart(2, '0');
+    timeEl.value = `${hh}:${min}`;
+  }
+  if (ctxEl && !editBpId) {
+    const h = now.getHours();
+    if (h < 12) ctxEl.value = 'Morning';
+    else if (h < 17) ctxEl.value = 'Afternoon';
+    else ctxEl.value = 'Evening';
+  }
+}
+
+setBpDefaultDateTime();
+
+function classifyBp(sys, dia) {
+  const s = Number(sys) || 0;
+  const d = Number(dia) || 0;
+  if (s >= 180 || d >= 120) {
+    return { label: 'CRISIS — Seek Care', short: 'Crisis', color: '#f43f5e', bg: 'rgba(244, 63, 94, 0.25)', border: '#f43f5e', isHigh: true };
+  }
+  if (s >= 140 || d >= 90) {
+    return { label: 'High (Stage 2)', short: 'Stage 2', color: '#ef4444', bg: 'rgba(239, 68, 68, 0.22)', border: '#ef4444', isHigh: true };
+  }
+  if (s >= 130 || d >= 80) {
+    return { label: 'High (Stage 1)', short: 'Stage 1', color: '#fb923c', bg: 'rgba(251, 146, 60, 0.2)', border: '#fb923c', isHigh: true };
+  }
+  if (s >= 120 && d < 80) {
+    return { label: 'Elevated', short: 'Elevated', color: '#facc15', bg: 'rgba(250, 204, 21, 0.2)', border: '#facc15', isHigh: false };
+  }
+  return { label: 'Normal', short: 'Normal', color: '#4ade80', bg: 'rgba(74, 222, 128, 0.2)', border: '#4ade80', isHigh: false };
+}
+
+async function fetchBpLogs() {
+  try {
+    const { data, error } = await supabaseClient
+      .from('bp_logs')
+      .select('*')
+      .order('recorded_at', { ascending: false });
+
+    if (error) {
+      console.warn('BP logs fetch error:', error.message);
+      bpFetchError = error.message;
+      bpLogs = [];
+    } else {
+      bpFetchError = null;
+      bpLogs = data || [];
+    }
+    renderBpTab();
+  } catch (err) {
+    console.warn('BP logs fetch exception:', err.message);
+    bpFetchError = err.message;
+  }
+}
+
+function setBpFilter(mode) {
+  bpFilterMode = mode;
+  const styles = [
+    ['bpFilterAllBtn', 'ALL', '#f87171', '#000', 'rgba(248, 113, 113, 0.15)', '#fca5a5'],
+    ['bpFilter7Btn', '7D', '#38bdf8', '#000', 'rgba(56, 189, 248, 0.15)', '#bae6fd'],
+    ['bpFilter30Btn', '30D', '#c084fc', '#000', 'rgba(192, 132, 252, 0.15)', '#e9d5ff'],
+    ['bpFilterHighBtn', 'HIGH', '#ef4444', '#fff', 'rgba(239, 68, 68, 0.15)', '#fca5a5']
+  ];
+  styles.forEach(([id, key, activeBg, activeColor, inactiveBg, inactiveColor]) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.style.background = mode === key ? activeBg : inactiveBg;
+    btn.style.color = mode === key ? activeColor : inactiveColor;
+  });
+  renderBpTab();
+}
+
+function formatBpDateTime(isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  if (isNaN(d.getTime())) return isoStr;
+  const datePart = `${d.getDate()}-${d.toLocaleString('default', { month: 'short' })}-${d.getFullYear()}`;
+  const timePart = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return `${datePart}, ${timePart}`;
+}
+
+function renderBpTab() {
+  const container = document.getElementById('bpListContainer');
+  if (!container) return;
+
+  const nowMs = Date.now();
+  const dayMs = 24 * 60 * 60 * 1000;
+
+  // Latest reading
+  const latestEl = document.getElementById('bpLatestVal');
+  const latestMetaEl = document.getElementById('bpLatestMeta');
+  if (bpLogs.length > 0) {
+    const latest = bpLogs[0];
+    const cls = classifyBp(latest.systolic, latest.diastolic);
+    if (latestEl) {
+      latestEl.innerText = `${latest.systolic} / ${latest.diastolic}`;
+      latestEl.style.color = cls.color;
+    }
+    if (latestMetaEl) {
+      const pulseStr = latest.pulse ? ` • ❤️ ${latest.pulse} bpm` : '';
+      latestMetaEl.innerHTML = `<strong style="color:${cls.color};">${cls.short}</strong>${pulseStr}<br>${formatBpDateTime(latest.recorded_at)}`;
+    }
+  } else {
+    if (latestEl) { latestEl.innerText = '-- / --'; latestEl.style.color = '#f8fafc'; }
+    if (latestMetaEl) latestMetaEl.innerText = 'No readings yet';
+  }
+
+  // 7-day & 30-day averages
+  const calcAvg = (days) => {
+    const cutoff = nowMs - days * dayMs;
+    const subset = bpLogs.filter(r => r.recorded_at && new Date(r.recorded_at).getTime() >= cutoff);
+    if (subset.length === 0) return { text: '-- / --', count: 0, pulse: null };
+    const avgSys = Math.round(subset.reduce((s, r) => s + Number(r.systolic || 0), 0) / subset.length);
+    const avgDia = Math.round(subset.reduce((s, r) => s + Number(r.diastolic || 0), 0) / subset.length);
+    const withPulse = subset.filter(r => r.pulse !== null && r.pulse !== undefined && Number(r.pulse) > 0);
+    const avgPulse = withPulse.length > 0
+      ? Math.round(withPulse.reduce((s, r) => s + Number(r.pulse), 0) / withPulse.length)
+      : null;
+    return { text: `${avgSys} / ${avgDia}`, count: subset.length, pulse: avgPulse };
+  };
+
+  const avg7 = calcAvg(7);
+  const avg30 = calcAvg(30);
+  if (document.getElementById('bpAvg7Val')) document.getElementById('bpAvg7Val').innerText = avg7.text;
+  if (document.getElementById('bpAvg7Meta')) document.getElementById('bpAvg7Meta').innerText = `${avg7.count} reading${avg7.count === 1 ? '' : 's'}${avg7.pulse ? ` • Avg ${avg7.pulse} bpm` : ''}`;
+  if (document.getElementById('bpAvg30Val')) document.getElementById('bpAvg30Val').innerText = avg30.text;
+  if (document.getElementById('bpAvg30Meta')) document.getElementById('bpAvg30Meta').innerText = `${avg30.count} reading${avg30.count === 1 ? '' : 's'}${avg30.pulse ? ` • Avg ${avg30.pulse} bpm` : ''}`;
+
+  if (bpFetchError) {
+    container.innerHTML = `
+      <div style="background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; border-radius: 8px; padding: 16px; text-align: center; color: #fca5a5;">
+        <strong>Blood Pressure table not set up in Supabase yet.</strong><br>
+        <span style="font-size: 0.85rem; color: #cbd5e1;">Please run the <code>bp_logs</code> SQL query in your Supabase SQL Editor, then refresh this page.</span>
+      </div>
+    `;
+    return;
+  }
+
+  let filtered = bpLogs.filter(r => {
+    const t = r.recorded_at ? new Date(r.recorded_at).getTime() : 0;
+    if (bpFilterMode === '7D' && t < nowMs - 7 * dayMs) return false;
+    if (bpFilterMode === '30D' && t < nowMs - 30 * dayMs) return false;
+    if (bpFilterMode === 'HIGH' && !classifyBp(r.systolic, r.diastolic).isHigh) return false;
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = `
+      <p style="color:#94a3b8; text-align:center; padding: 20px;">
+        ${bpLogs.length === 0 ? 'No blood pressure readings logged yet. Enter your first reading above!' : 'No readings match this filter.'}
+      </p>
+    `;
+    return;
+  }
+
+  container.innerHTML = filtered.map(r => {
+    const cls = classifyBp(r.systolic, r.diastolic);
+    const safeId = String(r.id).replace(/'/g, "\\'");
+    const pulseHtml = r.pulse ? `<span style="background: rgba(74, 222, 128, 0.15); color: #86efac; padding: 2px 7px; border-radius: 10px; font-size: 0.72rem;">&#x2764;&#xFE0F; ${r.pulse} bpm</span>` : '';
+    const ctxHtml = r.position ? `<span style="background: rgba(56, 189, 248, 0.15); color: #bae6fd; padding: 2px 7px; border-radius: 10px; font-size: 0.72rem;">${r.position}</span>` : '';
+    const armHtml = r.arm ? `<span style="font-size: 0.72rem; color: #94a3b8;">${r.arm} Arm</span>` : '';
+
+    return `
+      <div style="background: rgba(0, 0, 0, 0.45); border: 1px solid ${cls.border}; border-radius: 10px; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <div style="flex: 1; min-width: 190px;">
+          <div style="display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;">
+            <span style="font-size: 1.35rem; font-weight: bold; color: ${cls.color};">${r.systolic} / ${r.diastolic} <span style="font-size: 0.75rem; color: #94a3b8; font-weight: normal;">mmHg</span></span>
+            <span style="background: ${cls.bg}; color: ${cls.color}; border: 1px solid ${cls.border}; padding: 2px 8px; border-radius: 12px; font-size: 0.72rem; font-weight: bold;">${cls.label}</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap;">
+            <span style="font-size: 0.76rem; color: #cbd5e1;">${formatBpDateTime(r.recorded_at)}</span>
+            ${pulseHtml}
+            ${ctxHtml}
+            ${armHtml}
+          </div>
+          ${r.notes ? `<div style="font-size: 0.78rem; color: #cbd5e1; margin-top: 5px; font-style: italic;">${r.notes}</div>` : ''}
+        </div>
+        <div style="display: flex; gap: 4px; align-items: center;">
+          <button type="button" onclick="editBpLog('${safeId}')" style="background:none; border:none; color:#38bdf8; cursor:pointer; font-weight:bold; font-size:0.9rem; padding: 4px;" title="Edit">&#x270F;</button>
+          <button type="button" onclick="deleteBpLog('${safeId}')" style="background:none; border:none; color:#ef4444; cursor:pointer; font-weight:bold; font-size:1.1rem; padding: 4px;" title="Delete">&times;</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+const bpForm = document.getElementById('bpForm');
+if (bpForm) {
+  bpForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const dateVal = document.getElementById('bpDate').value;
+    const timeVal = document.getElementById('bpTime').value || '12:00';
+    const sysVal = parseInt(document.getElementById('bpSystolic').value, 10);
+    const diaVal = parseInt(document.getElementById('bpDiastolic').value, 10);
+    const pulseRaw = document.getElementById('bpPulse').value;
+    const pulseVal = pulseRaw !== '' ? parseInt(pulseRaw, 10) : null;
+    const armVal = document.getElementById('bpArm').value || 'Left';
+    const ctxVal = document.getElementById('bpContext').value || 'Morning';
+    const notesVal = document.getElementById('bpNotes').value.trim();
+    const submitBtn = document.getElementById('bpSubmitBtn');
+
+    if (!dateVal || isNaN(sysVal) || isNaN(diaVal)) return;
+
+    const recordedAtIso = new Date(`${dateVal}T${timeVal}:00`).toISOString();
+
+    submitBtn.disabled = true;
+    submitBtn.innerText = 'Saving...';
+
+    try {
+      if (editBpId) {
+        const { error } = await supabaseClient
+          .from('bp_logs')
+          .update({
+            recorded_at: recordedAtIso,
+            systolic: sysVal,
+            diastolic: diaVal,
+            pulse: pulseVal,
+            arm: armVal,
+            position: ctxVal,
+            notes: notesVal
+          })
+          .eq('id', editBpId);
+
+        if (error) {
+          alert('Error updating BP reading: ' + error.message);
+        } else {
+          await fetchBpLogs();
+          cancelEditBpLog();
+        }
+      } else {
+        const newId = Math.floor(Math.random() * 2100000000).toString();
+        const { error } = await supabaseClient
+          .from('bp_logs')
+          .insert([{
+            id: newId,
+            recorded_at: recordedAtIso,
+            systolic: sysVal,
+            diastolic: diaVal,
+            pulse: pulseVal,
+            arm: armVal,
+            position: ctxVal,
+            notes: notesVal
+          }]);
+
+        if (error) {
+          alert('Error saving BP reading: ' + error.message);
+        } else {
+          await fetchBpLogs();
+          bpForm.reset();
+          setBpDefaultDateTime();
+        }
+      }
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.innerText = editBpId ? 'Update BP' : '+ Log BP';
+    }
+  });
+}
+
+function editBpLog(id) {
+  const rec = bpLogs.find(x => String(x.id) === String(id));
+  if (!rec) return;
+
+  editBpId = id;
+  const d = rec.recorded_at ? new Date(rec.recorded_at) : new Date();
+  if (!isNaN(d.getTime())) {
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    document.getElementById('bpDate').value = `${yyyy}-${mm}-${dd}`;
+    document.getElementById('bpTime').value = `${hh}:${min}`;
+  }
+  document.getElementById('bpSystolic').value = rec.systolic || '';
+  document.getElementById('bpDiastolic').value = rec.diastolic || '';
+  document.getElementById('bpPulse').value = rec.pulse || '';
+  if (document.getElementById('bpArm')) document.getElementById('bpArm').value = rec.arm || 'Left';
+  if (document.getElementById('bpContext')) document.getElementById('bpContext').value = rec.position || 'Morning';
+  document.getElementById('bpNotes').value = rec.notes || '';
+
+  document.getElementById('bpSubmitBtn').innerText = 'Update BP';
+  document.getElementById('bpCancelBtn').style.display = 'inline-block';
+  document.getElementById('bpSystolic').focus();
+}
+
+function cancelEditBpLog() {
+  editBpId = null;
+  if (bpForm) bpForm.reset();
+  setBpDefaultDateTime();
+  document.getElementById('bpSubmitBtn').innerText = '+ Log BP';
+  document.getElementById('bpCancelBtn').style.display = 'none';
+}
+
+async function deleteBpLog(id) {
+  const rec = bpLogs.find(x => String(x.id) === String(id));
+  const label = rec ? `${rec.systolic}/${rec.diastolic} (${formatBpDateTime(rec.recorded_at)})` : 'this reading';
+  if (!confirm(`Delete BP reading ${label}?`)) return;
+
+  const { error } = await supabaseClient.from('bp_logs').delete().eq('id', id);
+  if (error) {
+    alert(error.message);
+  } else {
+    await fetchBpLogs();
+  }
+}
+
+function exportBpPdf() {
+  if (!bpLogs || bpLogs.length === 0) {
+    alert('No blood pressure readings to export yet.');
+    return;
+  }
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    alert('PDF library is still loading. Please try again in a second.');
+    return;
+  }
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF();
+
+  doc.setFontSize(16);
+  doc.text('Blood Pressure Log', 14, 18);
+
+  const avgSys = Math.round(bpLogs.reduce((s, r) => s + Number(r.systolic || 0), 0) / bpLogs.length);
+  const avgDia = Math.round(bpLogs.reduce((s, r) => s + Number(r.diastolic || 0), 0) / bpLogs.length);
+  doc.setFontSize(10);
+  doc.setTextColor(80);
+  doc.text(`Generated: ${new Date().toLocaleDateString()}   |   Total Readings: ${bpLogs.length}   |   Overall Average: ${avgSys}/${avgDia} mmHg`, 14, 25);
+
+  const rows = bpLogs.map(r => {
+    const cls = classifyBp(r.systolic, r.diastolic);
+    return [
+      formatBpDateTime(r.recorded_at),
+      `${r.systolic} / ${r.diastolic}`,
+      r.pulse ? `${r.pulse} bpm` : '-',
+      cls.short,
+      `${r.position || ''} (${r.arm || 'Left'})`,
+      r.notes || ''
+    ];
+  });
+
+  doc.autoTable({
+    startY: 30,
+    head: [['Date & Time', 'BP (mmHg)', 'Pulse', 'Category', 'Context', 'Notes']],
+    body: rows,
+    styles: { fontSize: 9 },
+    headStyles: { fillColor: [220, 38, 38] }
+  });
+
+  doc.save(`Blood_Pressure_Log_${new Date().toISOString().split('T')[0]}.pdf`);
 }

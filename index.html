@@ -58,6 +58,7 @@
     <button class="tab-btn" onclick="switchTab('carTab', this)">&#x1F697; My Car</button>
     <button class="tab-btn" onclick="switchTab('inventoryTab', this)">&#x1F4E6; Inventory</button>
     <button class="tab-btn" onclick="switchTab('maintenanceTab', this)">&#x1F527; Maintenance</button>
+    <button class="tab-btn" onclick="switchTab('bpTab', this)">&#x2764;&#xFE0F; BP Monitor</button>
     <button class="tab-btn" onclick="switchTab('historyTab', this)">&#x1F552; History</button>
     <button class="tab-btn" onclick="switchTab('reportsTab', this)">&#x1F4CA; Reports</button>
   </div>
@@ -1113,6 +1114,113 @@
       <!-- SAR Transactions List -->
       <div id="sarTxListContainer" style="display: flex; flex-direction: column; gap: 8px;">
         <!-- SAR entries render here -->
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB: BLOOD PRESSURE MONITOR -->
+  <div id="bpTab" class="tab-content">
+    <div style="background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(248, 113, 113, 0.35); border-radius: 10px; padding: 15px; margin-bottom: 20px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom: 14px;">
+        <div>
+          <h3 style="margin:0; color:#f87171; font-size:1.3rem;">&#x2764;&#xFE0F; Blood Pressure Monitor</h3>
+          <p style="margin:4px 0 0 0; font-size:0.85rem; color:#cbd5e1;">Log your daily readings, track 7-day &amp; 30-day averages, and export for your doctor</p>
+        </div>
+        <button type="button" onclick="exportBpPdf()" style="background: rgba(56, 189, 248, 0.18); border: 1px solid #38bdf8; color: #bae6fd; border-radius: 8px; padding: 7px 14px; font-size: 0.82rem; font-weight: bold; cursor: pointer; width: auto; margin: 0;">&#x1F4C4; Export PDF for Doctor</button>
+      </div>
+
+      <!-- BP Summary Cards -->
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 16px;">
+        <div style="background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(248, 113, 113, 0.45); border-radius: 8px; padding: 12px; text-align: center;">
+          <div style="font-size: 0.72rem; color: #fca5a5; text-transform: uppercase; font-weight: bold;">Latest Reading</div>
+          <div id="bpLatestVal" style="font-size: 1.45rem; font-weight: bold; color: #f8fafc; margin-top: 2px;">-- / --</div>
+          <div id="bpLatestMeta" style="font-size: 0.74rem; color: #94a3b8; margin-top: 3px;">No readings yet</div>
+        </div>
+        <div style="background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.4); border-radius: 8px; padding: 12px; text-align: center;">
+          <div style="font-size: 0.72rem; color: #bae6fd; text-transform: uppercase; font-weight: bold;">7-Day Average</div>
+          <div id="bpAvg7Val" style="font-size: 1.35rem; font-weight: bold; color: #38bdf8; margin-top: 2px;">-- / --</div>
+          <div id="bpAvg7Meta" style="font-size: 0.74rem; color: #cbd5e1; margin-top: 3px;">0 readings</div>
+        </div>
+        <div style="background: rgba(168, 85, 247, 0.14); border: 1px solid rgba(192, 132, 252, 0.4); border-radius: 8px; padding: 12px; text-align: center;">
+          <div style="font-size: 0.72rem; color: #e9d5ff; text-transform: uppercase; font-weight: bold;">30-Day Average</div>
+          <div id="bpAvg30Val" style="font-size: 1.35rem; font-weight: bold; color: #c084fc; margin-top: 2px;">-- / --</div>
+          <div id="bpAvg30Meta" style="font-size: 0.74rem; color: #cbd5e1; margin-top: 3px;">0 readings</div>
+        </div>
+      </div>
+
+      <!-- Log BP Form -->
+      <form id="bpForm" style="display:flex; flex-direction:column; gap:10px; margin-bottom:16px; background: rgba(0,0,0,0.45); padding: 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.12);">
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <div style="flex: 1; min-width: 130px;">
+            <label for="bpDate" style="font-size: 0.8rem; color: #cbd5e1; margin-bottom: 4px;">Date</label>
+            <input type="date" id="bpDate" required style="padding: 9px;">
+          </div>
+          <div style="flex: 1; min-width: 115px;">
+            <label for="bpTime" style="font-size: 0.8rem; color: #cbd5e1; margin-bottom: 4px;">Time</label>
+            <input type="time" id="bpTime" required style="padding: 9px;">
+          </div>
+          <div style="flex: 1; min-width: 105px;">
+            <label for="bpSystolic" style="font-size: 0.8rem; color: #f87171; margin-bottom: 4px;">Systolic (Top)</label>
+            <input type="number" id="bpSystolic" min="60" max="260" placeholder="e.g. 120" required style="padding: 9px; font-weight: bold;">
+          </div>
+          <div style="flex: 1; min-width: 105px;">
+            <label for="bpDiastolic" style="font-size: 0.8rem; color: #38bdf8; margin-bottom: 4px;">Diastolic (Bottom)</label>
+            <input type="number" id="bpDiastolic" min="40" max="180" placeholder="e.g. 80" required style="padding: 9px; font-weight: bold;">
+          </div>
+          <div style="flex: 1; min-width: 95px;">
+            <label for="bpPulse" style="font-size: 0.8rem; color: #4ade80; margin-bottom: 4px;">Pulse (bpm)</label>
+            <input type="number" id="bpPulse" min="30" max="220" placeholder="e.g. 72" style="padding: 9px;">
+          </div>
+        </div>
+
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
+          <div style="flex: 1; min-width: 110px;">
+            <label for="bpArm" style="font-size: 0.8rem; color: #cbd5e1; margin-bottom: 4px;">Arm</label>
+            <select id="bpArm" style="padding: 9px; background: #0f172a; color: #f8fafc; border: 1px solid rgba(255,255,255,0.2); border-radius: 8px;">
+              <option value="Left">Left Arm</option>
+              <option value="Right">Right Arm</option>
+            </select>
+          </div>
+          <div style="flex: 1; min-width: 135px;">
+            <label for="bpContext" style="font-size: 0.8rem; color: #cbd5e1; margin-bottom: 4px;">When / Context</label>
+            <select id="bpContext" style="padding: 9px; background: #0f172a; color: #f8fafc; border: 1px solid rgba(255,255,255,0.2); border-radius: 8px;">
+              <option value="Morning">Morning</option>
+              <option value="Afternoon">Afternoon</option>
+              <option value="Evening">Evening</option>
+              <option value="Before Medicine">Before Medicine</option>
+              <option value="After Medicine">After Medicine</option>
+              <option value="After Rest">After Rest</option>
+            </select>
+          </div>
+          <div style="flex: 2; min-width: 180px;">
+            <label for="bpNotes" style="font-size: 0.8rem; color: #cbd5e1; margin-bottom: 4px;">Notes (optional)</label>
+            <input type="text" id="bpNotes" placeholder="e.g. Felt dizzy, after 5 min rest, took meds" style="padding: 9px;">
+          </div>
+          <button type="submit" class="submit-btn" id="bpSubmitBtn" style="margin:0; width:auto; padding: 10px 20px; background: #dc2626; color: #fff;">+ Log BP</button>
+          <button type="button" class="cancel-btn" id="bpCancelBtn" onclick="cancelEditBpLog()" style="display: none; width: auto; margin:0; padding: 10px 14px;">Cancel</button>
+        </div>
+      </form>
+
+      <!-- Quick Reference Legend -->
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; font-size: 0.72rem; margin-bottom: 12px; color: #cbd5e1; background: rgba(0,0,0,0.3); padding: 8px 10px; border-radius: 8px;">
+        <span><strong style="color:#4ade80;">&#x25CF; Normal:</strong> &lt;120 / &lt;80</span>
+        <span><strong style="color:#facc15;">&#x25CF; Elevated:</strong> 120-129 / &lt;80</span>
+        <span><strong style="color:#fb923c;">&#x25CF; Stage 1:</strong> 130-139 or 80-89</span>
+        <span><strong style="color:#ef4444;">&#x25CF; Stage 2:</strong> &ge;140 or &ge;90</span>
+        <span><strong style="color:#f43f5e;">&#x25CF; Crisis:</strong> &ge;180 or &ge;120</span>
+      </div>
+
+      <!-- Filter Buttons -->
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+        <button type="button" id="bpFilterAllBtn" onclick="setBpFilter('ALL')" style="padding: 6px 14px; border-radius: 20px; border: 1px solid #f87171; background: #f87171; color: #000; font-weight: bold; font-size: 0.82rem; cursor: pointer; width: auto; margin: 0;">All</button>
+        <button type="button" id="bpFilter7Btn" onclick="setBpFilter('7D')" style="padding: 6px 14px; border-radius: 20px; border: 1px solid #38bdf8; background: rgba(56, 189, 248, 0.15); color: #bae6fd; font-weight: bold; font-size: 0.82rem; cursor: pointer; width: auto; margin: 0;">Last 7 Days</button>
+        <button type="button" id="bpFilter30Btn" onclick="setBpFilter('30D')" style="padding: 6px 14px; border-radius: 20px; border: 1px solid #c084fc; background: rgba(192, 132, 252, 0.15); color: #e9d5ff; font-weight: bold; font-size: 0.82rem; cursor: pointer; width: auto; margin: 0;">Last 30 Days</button>
+        <button type="button" id="bpFilterHighBtn" onclick="setBpFilter('HIGH')" style="padding: 6px 14px; border-radius: 20px; border: 1px solid #ef4444; background: rgba(239, 68, 68, 0.15); color: #fca5a5; font-weight: bold; font-size: 0.82rem; cursor: pointer; width: auto; margin: 0;">&#x26A0;&#xFE0F; High Only (&ge;130/80)</button>
+      </div>
+
+      <!-- BP History List -->
+      <div id="bpListContainer" style="display: flex; flex-direction: column; gap: 8px;">
+        <!-- BP readings render here -->
       </div>
     </div>
   </div>
