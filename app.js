@@ -353,8 +353,10 @@ function calculateSummaries() {
 
     const isEmergency = isEmergencyTx(tx);
     const isGas = desc.includes('gas') || desc.includes('bapco');
+    const isSarExchange = desc.startsWith('sar exchange:') ||
+      (typeof sarTransactions !== 'undefined' && Array.isArray(sarTransactions) && sarTransactions.some(s => s.linked_tx_id && String(s.linked_tx_id) === String(tx.id)));
 
-    if (isEmergency && method === 'Credit Card') {
+    if (isEmergency && !isSarExchange) {
       emergencyTotal += amt;
     }
 
